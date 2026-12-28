@@ -91,12 +91,13 @@ mod tests {
 
     #[tokio::test]
     async fn an_invalid_url_is_not_quoted() {
-        let url = "postgres://user:s3cret@[bad".to_string();
+        let password = "s3cret";
+        let url = format!("postgres://user:{password}@[bad");
         let error = connect(&options(DatabaseConnection::Url(url)))
             .await
             .unwrap_err();
         assert_eq!(error.to_string(), "DATABASE_URL is invalid");
-        assert!(!format!("{error:?}").contains("s3cret"));
+        assert!(!format!("{error:?}").contains(password));
     }
 
     #[sqlx::test(migrations = false)]
