@@ -23,32 +23,20 @@ pub(crate) fn routes(service: Arc<ProductService>) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use async_trait::async_trait;
     use domain::product::fake::FakeProductRepository;
     use serde_json::{Value, json};
     use time::OffsetDateTime;
     use time::format_description::well_known::Rfc3339;
 
-    use crate::testing::{Reply, assert_error, get, options, request, send};
-    use crate::{Readiness, Services};
+    use crate::testing::{Reply, assert_error, get, request, router, send, services};
 
     const PRODUCTS: &str = "/api/products";
     const MISSING: &str = "/api/products/0b8f6c1e-4f0a-4c63-9d3c-0c5a2f1f7a11";
 
-    struct Ready;
-
-    #[async_trait]
-    impl Readiness for Ready {
-        async fn is_ready(&self) -> bool {
-            true
-        }
-    }
-
     fn app_with(repository: FakeProductRepository) -> Router {
-        let services = Services {
-            product: Arc::new(ProductService::new(Arc::new(repository))),
-        };
-        crate::router(services, &options(), Arc::new(Ready))
+        let mut services = services();
+        services.product = Arc::new(ProductService::new(Arc::new(repository)));
+        router(services)
     }
 
     fn app() -> Router {

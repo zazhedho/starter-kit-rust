@@ -36,7 +36,8 @@ Declare the module in `crates/domain/src/lib.rs`. Run `cargo test -p domain`.
 | `mod.rs` | `routes(service) -> Router` and the tests |
 
 In `crates/api/src/lib.rs`, declare the module, add a field to `Services` and nest the routes. The compiler then points
-at every place that builds `Services`, including the tests of other modules.
+at the two places that build `Services`: `crates/api/src/testing.rs`, where the new field gets the fake, and
+`crates/server/src/app.rs`. In the module's tests, take `testing::services()` and replace only your own field.
 
 ## 4. Wiring: `crates/server/src/app.rs`
 
@@ -53,7 +54,8 @@ These are the only files outside the module's own folders that a new module edit
 
 - `crates/{domain,infra,api}/src/lib.rs`
 - `crates/server/src/app.rs`, and `config.rs` with `.env.example` when it has settings
-- the `Services` value in the tests of existing modules
+- `crates/api/src/testing.rs`
+- a `shared` folder, when you move a helper there
 - `migrations/`, `.sqlx/`, `docs/`
 
 A helper moves to a `shared` folder when a second module needs it, not before.

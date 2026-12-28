@@ -1,12 +1,15 @@
+use std::sync::Arc;
 use std::time::Duration;
 
+use async_trait::async_trait;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
+use domain::product::{ProductService, fake::FakeProductRepository};
 use serde_json::Value;
 use tower::ServiceExt;
 
-use crate::HttpOptions;
+use crate::{HttpOptions, Readiness, Services};
 
 pub(crate) struct Reply {
     pub(crate) status: StatusCode,
@@ -20,6 +23,26 @@ pub(crate) fn options() -> HttpOptions {
         max_body_bytes: 1024,
         cors_allowed_origins: Vec::new(),
     }
+}
+
+struct Ready;
+
+#[async_trait]
+impl Readiness for Ready {
+    async fn is_ready(&self) -> bool {
+        true
+    }
+}
+
+/// Every module on an empty fake. A module's tests replace their own field, so they never name another module.
+pub(crate) fn services() -> Services {
+    Services {
+        product: Arc::new(ProductService::new(Arc::new(FakeProductRepository::new()))),
+    }
+}
+
+pub(crate) fn router(services: Services) -> Router {
+    crate::router(services, &options(), Arc::new(Ready))
 }
 
 pub(crate) async fn send(router: &Router, request: Request<Body>) -> Reply {
