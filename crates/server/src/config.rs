@@ -6,6 +6,7 @@ use api::{HeaderValue, HttpOptions};
 use infra::database::{DatabaseConnection, DatabaseOptions, PgSslMode};
 use infra::redis::RedisConnection;
 use tracing_subscriber::EnvFilter;
+use tracing_subscriber::filter::LevelFilter;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Environment {
@@ -149,8 +150,13 @@ impl<F: Fn(&str) -> Option<String>> Reader<F> {
 
     fn log_filter(&mut self) -> String {
         let filter = self.get("LOG_LEVEL").unwrap_or_else(|| "info".to_owned());
-        if EnvFilter::try_new(&filter).is_err() {
-            self.problem("LOG_LEVEL", "must be a level or a tracing filter");
+        // EnvFilter takes a mistyped level for a target name and then drops every other log.
+        let mistyped =
+            |part: &str| !part.contains(['=', '[']) && part.parse::<LevelFilter>().is_err();
+        if EnvFilter::try_new(&filter).is_err() || filter.split(',').map(str::trim).any(mistyped) {
+            let rule =
+                "must be off, error, warn, info, debug, trace or a filter such as info,sqlx=warn";
+            self.problem("LOG_LEVEL", rule);
         }
         filter
     }
@@ -393,6 +399,14 @@ mod tests {
     }
 
     #[test]
+    fn log_filters_are_kept_as_they_are() {
+        for filter in ["WARN", "off", "info,sqlx=warn", "api[request]=debug, info"] {
+            let config = with_url(&[("LOG_LEVEL", filter)]).unwrap();
+            assert_eq!(config.log_filter, filter);
+        }
+    }
+
+    #[test]
     fn the_shutdown_delay_must_be_below_the_timeout() {
         let values = [
             ("HTTP_SHUTDOWN_DELAY_SECONDS", "15"),
@@ -411,6 +425,8 @@ mod tests {
             ("PORT", "0"),
             ("PORT", "65536"),
             ("LOG_LEVEL", "a=b=c"),
+            ("LOG_LEVEL", "warning"),
+            ("LOG_LEVEL", "info,sqlx"),
             ("DB_ACQUIRE_TIMEOUT_SECONDS", "0"),
             ("RUN_MIGRATION", "yes"),
             ("PRODUCT_CACHE_TTL_SECONDS", "0"),

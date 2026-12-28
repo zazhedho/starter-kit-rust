@@ -119,12 +119,16 @@ docker run --env-file .env my-service migrate
 ```
 
   Inside a container `127.0.0.1` is the container itself, so point `DB_HOST` and `REDIS_HOST` at your services.
+  Docker does not read `--env-file` like the server reads `.env`: quotes become part of the value, so leave them out there.
 - `APP_ENV=production` logs JSON.
+- **Rolling back.** An older image refuses to start on a database that has newer migrations. Start it with
+  `RUN_MIGRATION=false`, and keep each migration compatible with the previous release.
 
 ## Starting a project from this template
 
 1. Copy the files without `.git`, then run `git init`.
 2. Set `APP_NAME` in `.env.example`, the project name in `compose.yaml` and the title of this file.
 3. Add your first module with [the guide](docs/adding-a-module.md), using `product` as the reference.
-4. Remove `product` once your own module works: its folders, its lines in the shared files, its migration, its docs,
-   and `PRODUCT_CACHE_TTL_SECONDS`.
+4. Remove `product` once your own module works: its folders, its lines in the shared files, its migration, its docs
+   and Postman requests, and `PRODUCT_CACHE_TTL_SECONDS`. Point the tests in `crates/server/src/app.rs` at your module,
+   then run `make sqlx-prepare`.

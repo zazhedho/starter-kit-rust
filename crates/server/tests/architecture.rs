@@ -198,7 +198,7 @@ fn modules_do_not_import_each_other() {
             }
         }
     }
-    assert!(modules.contains("product"));
+    assert!(!modules.is_empty());
 
     let names: Vec<_> = modules.iter().map(String::as_str).collect();
     for layer in layers {

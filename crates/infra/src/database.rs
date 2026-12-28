@@ -141,7 +141,7 @@ mod tests {
     async fn migrate_can_run_twice(pool: PgPool) {
         migrate(&pool).await.unwrap();
         migrate(&pool).await.unwrap();
-        sqlx::query("SELECT id FROM products")
+        sqlx::query("SELECT version FROM _sqlx_migrations")
             .execute(&pool)
             .await
             .unwrap();
