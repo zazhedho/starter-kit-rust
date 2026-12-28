@@ -89,7 +89,8 @@ fn incoming_id(headers: &HeaderMap) -> Option<Uuid> {
 // The query string is left out: it can hold personal data.
 fn log(id: Uuid, method: &Method, path: &str, status: StatusCode, elapsed: Duration) {
     let status_code = status.as_u16();
-    let duration_ms = elapsed.as_millis();
+    // JSON logs write u128 as text.
+    let duration_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
     macro_rules! request_event {
         ($level:ident) => {
             tracing::$level!(request_id = %id, %method, path, status = status_code, duration_ms, "request")
