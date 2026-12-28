@@ -2,7 +2,7 @@
 DEV_DATABASE_URL := postgres://postgres:postgres@127.0.0.1:15432/starter_kit
 DEV_REDIS_URL := redis://127.0.0.1:16379/0
 
-.PHONY: run fmt lint test test-unit services-up services-down sqlx-prepare hook-install
+.PHONY: run fmt lint test test-unit services-up services-down sqlx-prepare sqlx-check hook-install
 
 run:
 	cargo run -p server
@@ -27,11 +27,16 @@ services-up:
 	docker compose up -d --wait
 
 services-down:
-	docker compose down
+	docker compose down --volumes
 
 sqlx-prepare: services-up
 	DATABASE_URL=$(DEV_DATABASE_URL) cargo sqlx migrate run
 	DATABASE_URL=$(DEV_DATABASE_URL) cargo sqlx prepare --workspace -- --all-targets --all-features
+
+# Fails when .sqlx does not match the queries and the migrations.
+sqlx-check: services-up
+	DATABASE_URL=$(DEV_DATABASE_URL) cargo sqlx migrate run
+	DATABASE_URL=$(DEV_DATABASE_URL) cargo sqlx prepare --check --workspace -- --all-targets --all-features
 
 hook-install:
 	git config core.hooksPath .githooks

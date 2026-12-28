@@ -1,0 +1,18 @@
+.git
+.github
+.githooks
+.idea
+.vscode
+.superpowers
+.env
+.env.*
+**/*.pem
+**/*.key
+docs
+*.md
+target
+Dockerfile
+.dockerignore
+compose.yaml
+# The builder image already pins its toolchain; this file would download another one.
+rust-toolchain.toml
