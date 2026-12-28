@@ -10,13 +10,16 @@ async-trait.workspace = true
 axum = { workspace = true, features = ["http1", "json", "macros", "query", "tokio"] }
 domain.workspace = true
 serde = { workspace = true, features = ["derive"] }
+time = { workspace = true, features = ["formatting", "serde"] }
 tokio = { workspace = true, features = ["rt", "time"] }
 tower-http = { workspace = true, features = ["catch-panic", "cors"] }
 tracing.workspace = true
 uuid = { workspace = true, features = ["serde", "v4"] }
 
 [dev-dependencies]
+domain = { workspace = true, features = ["testing"] }
 serde_json.workspace = true
+time = { workspace = true, features = ["parsing"] }
 tokio = { workspace = true, features = ["macros"] }
 tower = { workspace = true, features = ["util"] }
 

@@ -6,7 +6,7 @@ pub struct FieldError {
 }
 
 impl FieldError {
-    pub(crate) fn required(field: &'static str) -> Self {
+    pub fn required(field: &'static str) -> Self {
         Self::new(field, "required", format!("{field} is required"))
     }
 
