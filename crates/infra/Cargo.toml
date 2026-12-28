@@ -8,6 +8,13 @@ publish.workspace = true
 [dependencies]
 async-trait.workspace = true
 domain.workspace = true
+redis = { workspace = true, features = [
+    "connection-manager",
+    "tls-rustls-webpki-roots",
+    "tokio-rustls-comp",
+] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 sqlx = { workspace = true, features = [
     "macros",
     "migrate",
@@ -18,10 +25,14 @@ sqlx = { workspace = true, features = [
     "uuid",
 ] }
 thiserror.workspace = true
-uuid.workspace = true
+time = { workspace = true, features = ["formatting", "parsing", "serde"] }
+tokio = { workspace = true, features = ["time"] }
+tracing.workspace = true
+uuid = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
+domain = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt"] }
 
 [lints]
 workspace = true
