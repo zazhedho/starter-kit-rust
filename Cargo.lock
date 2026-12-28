@@ -1366,6 +1366,7 @@ dependencies = [
  "domain",
  "dotenvy",
  "infra",
+ "serde_json",
  "sqlx",
  "thiserror",
  "tokio",
