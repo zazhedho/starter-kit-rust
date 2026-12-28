@@ -150,10 +150,10 @@ impl<F: Fn(&str) -> Option<String>> Reader<F> {
 
     fn log_filter(&mut self) -> String {
         let filter = self.get("LOG_LEVEL").unwrap_or_else(|| "info".to_owned());
-        // EnvFilter takes a mistyped level for a target name and then drops every other log.
+        // EnvFilter takes a mistyped level, or one after a space, for a target name and drops every other log.
         let mistyped =
             |part: &str| !part.contains(['=', '[']) && part.parse::<LevelFilter>().is_err();
-        if EnvFilter::try_new(&filter).is_err() || filter.split(',').map(str::trim).any(mistyped) {
+        if EnvFilter::try_new(&filter).is_err() || filter.split(',').any(mistyped) {
             let rule =
                 "must be off, error, warn, info, debug, trace or a filter such as info,sqlx=warn";
             self.problem("LOG_LEVEL", rule);
@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn log_filters_are_kept_as_they_are() {
-        for filter in ["WARN", "off", "info,sqlx=warn", "api[request]=debug, info"] {
+        for filter in ["WARN", "off", "info,sqlx=warn", "api[request]=debug,info"] {
             let config = with_url(&[("LOG_LEVEL", filter)]).unwrap();
             assert_eq!(config.log_filter, filter);
         }
@@ -427,6 +427,7 @@ mod tests {
             ("LOG_LEVEL", "a=b=c"),
             ("LOG_LEVEL", "warning"),
             ("LOG_LEVEL", "info,sqlx"),
+            ("LOG_LEVEL", "sqlx=warn, info"),
             ("DB_ACQUIRE_TIMEOUT_SECONDS", "0"),
             ("RUN_MIGRATION", "yes"),
             ("PRODUCT_CACHE_TTL_SECONDS", "0"),

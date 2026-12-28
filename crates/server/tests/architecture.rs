@@ -144,14 +144,20 @@ fn migrations_are_well_formed() {
     assert_eq!(up, down, "every up migration needs its down migration");
 }
 
-/// The text of every `use` statement, across lines.
+const OWN_PATHS: [&str; 6] = ["crate", "self", "super", "domain", "infra", "api"];
+
+/// The text of every `use` statement for this workspace's own code, across lines.
 fn imports(code: &str) -> String {
     let mut inside = false;
     let mut found = String::new();
     for line in code.lines() {
         let start = line.trim_start();
-        inside |=
-            start.starts_with("use ") || (start.starts_with("pub") && start.contains(" use "));
+        let path = match start.split_once("use ") {
+            Some((before, path)) if before.is_empty() || before.starts_with("pub") => path,
+            _ => "",
+        };
+        let first = path.trim_start_matches(':').split("::").next();
+        inside |= path.starts_with('{') || first.is_some_and(|first| OWN_PATHS.contains(&first));
         if inside {
             found.push_str(line);
             found.push('\n');
@@ -201,6 +207,7 @@ fn foreign_modules_detects_imports() {
         "// product::x",
         "by_product::x();",
         "use crate::order::by_product;\nlet x = f(a, product);",
+        "use axum::routing::{get, product};",
     ] {
         assert!(found(source).is_empty(), "{source}");
     }

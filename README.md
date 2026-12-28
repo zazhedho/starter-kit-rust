@@ -131,4 +131,5 @@ docker run --env-file .env my-service migrate
 3. Add your first module with [the guide](docs/adding-a-module.md), using `product` as the reference.
 4. Remove `product` once your own module works: its folders, its lines in the shared files, its migration, its docs
    and Postman requests, and `PRODUCT_CACHE_TTL_SECONDS`. Point the tests in `crates/server/src/app.rs` at your module,
-   then run `make sqlx-prepare`.
+   then run `make services-down`, which drops the local data and its record of the old migration, and
+   `make sqlx-prepare`.
