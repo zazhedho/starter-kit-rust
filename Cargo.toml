@@ -9,7 +9,9 @@ rust-version = "1.94"
 publish = false
 
 [workspace.dependencies]
+api = { path = "crates/api" }
 domain = { path = "crates/domain" }
+infra = { path = "crates/infra" }
 
 async-trait = "0.1"
 axum = { version = "0.8", default-features = false }
@@ -23,6 +25,7 @@ tokio = "1"
 tower = "0.5"
 tower-http = "0.7"
 tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false }
 uuid = "1"
 
 [workspace.lints.rust]
