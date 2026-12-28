@@ -1,10 +1,13 @@
 use std::time::Duration;
 
+use sqlx::ConnectOptions;
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 pub use sqlx::PgPool;
 pub use sqlx::postgres::PgSslMode;
+
+const DIAGNOSIS_TIMEOUT: Duration = Duration::from_secs(1);
 
 pub static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 
@@ -39,12 +42,24 @@ pub enum DatabaseError {
 }
 
 pub async fn connect(options: &DatabaseOptions) -> Result<PgPool, DatabaseError> {
-    PgPoolOptions::new()
+    let target = connect_options(&options.connection)?;
+    let pool = PgPoolOptions::new()
         .max_connections(options.max_connections)
         .acquire_timeout(options.acquire_timeout)
-        .connect_with(connect_options(&options.connection)?)
-        .await
-        .map_err(DatabaseError::Connect)
+        .connect_with(target.clone())
+        .await;
+    match pool {
+        Err(sqlx::Error::PoolTimedOut) => Err(DatabaseError::Connect(timeout_cause(&target).await)),
+        result => result.map_err(DatabaseError::Connect),
+    }
+}
+
+/// The pool retries a refused connection and then reports only its timeout, so one plain connection finds the cause.
+async fn timeout_cause(target: &PgConnectOptions) -> sqlx::Error {
+    match tokio::time::timeout(DIAGNOSIS_TIMEOUT, target.connect()).await {
+        Ok(Err(cause)) => cause,
+        _ => sqlx::Error::PoolTimedOut,
+    }
 }
 
 fn connect_options(connection: &DatabaseConnection) -> Result<PgConnectOptions, DatabaseError> {
@@ -98,6 +113,21 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.to_string(), "DATABASE_URL is invalid");
         assert!(!format!("{error:?}").contains(password));
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_server_names_the_cause() {
+        let url = "postgres://user@127.0.0.1:1/app".to_owned();
+        let error = connect(&DatabaseOptions {
+            acquire_timeout: Duration::from_millis(300),
+            ..options(DatabaseConnection::Url(url))
+        })
+        .await
+        .unwrap_err();
+        let DatabaseError::Connect(sqlx::Error::Io(cause)) = error else {
+            panic!("{error:?}");
+        };
+        assert_eq!(cause.kind(), std::io::ErrorKind::ConnectionRefused);
     }
 
     #[sqlx::test(migrations = false)]

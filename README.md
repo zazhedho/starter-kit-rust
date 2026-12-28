@@ -60,8 +60,8 @@ server ──> api ────> domain
 - Only `server` reads the environment. Other crates receive plain values.
 - Modules do not import each other. `shared` folders are open to every module.
 
-Cargo rejects an import that breaks the first three rules as long as each `Cargo.toml` is right.
-`crates/server/tests/architecture.rs` checks those files, the module rule and the migration names.
+Cargo rejects an import that breaks the first two rules as long as each `Cargo.toml` is right.
+`crates/server/tests/architecture.rs` checks those files, the last two rules and the migration names.
 
 ## Configuration
 

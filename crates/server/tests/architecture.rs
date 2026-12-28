@@ -144,13 +144,31 @@ fn migrations_are_well_formed() {
     assert_eq!(up, down, "every up migration needs its down migration");
 }
 
-/// Names other modules used in a path, such as `crate::product::Product`.
+/// The text of every `use` statement, across lines.
+fn imports(code: &str) -> String {
+    let mut inside = false;
+    let mut found = String::new();
+    for line in code.lines() {
+        let start = line.trim_start();
+        inside |=
+            start.starts_with("use ") || (start.starts_with("pub") && start.contains(" use "));
+        if inside {
+            found.push_str(line);
+            found.push('\n');
+        }
+        inside &= !line.contains(';');
+    }
+    found
+}
+
+/// Names other modules used in a path, such as `crate::product::Product`, or anywhere in an import.
 fn foreign_modules(source: &str, own: &str, modules: &[&str]) -> Vec<String> {
     let code: Vec<_> = source
         .lines()
         .map(|line| line.split("//").next().unwrap_or_default())
         .collect();
     let code = code.join("\n");
+    let imports = imports(&code);
     let is_word = |c: char| c.is_alphanumeric() || c == '_';
     modules
         .iter()
@@ -158,6 +176,7 @@ fn foreign_modules(source: &str, own: &str, modules: &[&str]) -> Vec<String> {
         .filter(|module| {
             code.match_indices(&format!("{module}::"))
                 .any(|(at, _)| !code[..at].ends_with(is_word))
+                || imports.split(|c| !is_word(c)).any(|word| word == **module)
         })
         .map(|module| (*module).to_owned())
         .collect()
@@ -171,6 +190,8 @@ fn foreign_modules_detects_imports() {
         "use domain::product::X;",
         "use domain::{order::A, product::B};",
         "use super::super::product::X;",
+        "use domain::product as p;",
+        "pub(crate) use domain::{\n    order::A,\n    product as p,\n};",
     ] {
         assert_eq!(found(source), ["product"], "{source}");
     }
@@ -179,6 +200,7 @@ fn foreign_modules_detects_imports() {
         "let product = 1;",
         "// product::x",
         "by_product::x();",
+        "use crate::order::by_product;\nlet x = f(a, product);",
     ] {
         assert!(found(source).is_empty(), "{source}");
     }
@@ -214,4 +236,45 @@ fn modules_do_not_import_each_other() {
             }
         }
     }
+}
+
+/// Modules written as one file, which the import rule would not scan.
+fn single_file_modules(layer: &str, files: &[&str], modules: &[&str]) -> Vec<String> {
+    files
+        .iter()
+        .filter(|file| {
+            let stem = file.strip_suffix(".rs");
+            // `domain` holds nothing but modules, so any other file there is one.
+            stem.is_some_and(|s| s != "lib" && (layer == "domain" || modules.contains(&s)))
+        })
+        .map(|file| (*file).to_owned())
+        .collect()
+}
+
+#[test]
+fn modules_are_folders() {
+    let names = |layer: &str| -> Vec<String> {
+        let source = root().join("crates").join(layer).join("src");
+        let entries = fs::read_dir(source).unwrap();
+        entries
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect()
+    };
+    let domain = names("domain");
+    let modules: Vec<_> = domain.iter().map(String::as_str).collect();
+    for layer in ["domain", "infra", "api"] {
+        let files = names(layer);
+        let files: Vec<_> = files.iter().map(String::as_str).collect();
+        let found = single_file_modules(layer, &files, &modules);
+        assert!(found.is_empty(), "{layer}: {found:?} must be a folder");
+    }
+}
+
+#[test]
+fn single_file_modules_are_detected() {
+    let modules = ["product"];
+    let found = |layer, files: &[&str]| single_file_modules(layer, files, &modules);
+    assert_eq!(found("domain", &["lib.rs", "order.rs"]), ["order.rs"]);
+    assert_eq!(found("api", &["lib.rs", "product.rs"]), ["product.rs"]);
+    assert!(found("api", &["lib.rs", "error.rs", "product"]).is_empty());
 }
