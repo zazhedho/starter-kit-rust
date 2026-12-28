@@ -1,0 +1,37 @@
+# The services in compose.yaml. Tests and sqlx-cli read only DATABASE_URL.
+DEV_DATABASE_URL := postgres://postgres:postgres@127.0.0.1:15432/starter_kit
+DEV_REDIS_URL := redis://127.0.0.1:16379/0
+
+.PHONY: run fmt lint test test-unit services-up services-down sqlx-prepare hook-install
+
+run:
+	cargo run -p server
+
+fmt:
+	cargo fmt --all
+
+lint:
+	cargo fmt --all --check
+	cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+test: services-up
+	DATABASE_URL=$(DEV_DATABASE_URL) TEST_REDIS_URL=$(DEV_REDIS_URL) cargo test --workspace --all-features
+
+# Needs neither PostgreSQL nor Redis.
+test-unit:
+	cargo test -p domain -p api --all-features
+	cargo test -p server config
+	cargo test -p server --test architecture
+
+services-up:
+	docker compose up -d --wait
+
+services-down:
+	docker compose down
+
+sqlx-prepare: services-up
+	DATABASE_URL=$(DEV_DATABASE_URL) cargo sqlx migrate run
+	DATABASE_URL=$(DEV_DATABASE_URL) cargo sqlx prepare --workspace -- --all-targets --all-features
+
+hook-install:
+	git config core.hooksPath .githooks
