@@ -20,7 +20,7 @@ test: services-up
 # Needs neither PostgreSQL nor Redis.
 test-unit:
 	cargo test -p domain -p api --all-features
-	cargo test -p server config
+	cargo test -p server config::tests
 	cargo test -p server --test architecture
 
 services-up:
