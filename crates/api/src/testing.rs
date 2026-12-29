@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use authkit::{Kit, Scope};
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
@@ -42,7 +43,21 @@ pub(crate) fn services() -> Services {
 }
 
 pub(crate) fn router(services: Services) -> Router {
-    crate::router(services, &options(), Arc::new(Ready))
+    router_as(
+        services,
+        Some(Scope::for_test(&[
+            ("products", "list"),
+            ("products", "view"),
+            ("products", "create"),
+            ("products", "update"),
+            ("products", "delete"),
+        ])),
+    )
+}
+
+pub(crate) fn router_as(services: Services, scope: Option<Scope>) -> Router {
+    let kit = Kit::for_test(scope);
+    crate::router(services, &kit, &options(), Arc::new(Ready))
 }
 
 pub(crate) async fn send(router: &Router, request: Request<Body>) -> Reply {
@@ -79,4 +94,22 @@ pub(crate) fn assert_error(reply: &Reply, status: u16, message: &str, code: &str
     assert!(reply.body.get("data").is_none());
     let request_id = reply.headers["x-request-id"].to_str().unwrap();
     assert_eq!(reply.body["log_id"], request_id);
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+
+    use super::{get, router_as, send, services};
+
+    #[tokio::test]
+    async fn health_routes_are_public_and_project_routes_require_sign_in() {
+        let app = router_as(services(), None);
+        assert_eq!(send(&app, get("/healthcheck")).await.status, StatusCode::OK);
+        assert_eq!(send(&app, get("/readyz")).await.status, StatusCode::OK);
+        assert_eq!(
+            send(&app, get("/api/products")).await.status,
+            StatusCode::UNAUTHORIZED
+        );
+    }
 }

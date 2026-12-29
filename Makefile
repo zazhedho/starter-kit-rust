@@ -2,10 +2,19 @@
 DEV_DATABASE_URL := postgres://postgres:postgres@127.0.0.1:15432/starter_kit
 DEV_REDIS_URL := redis://127.0.0.1:16379/0
 
-.PHONY: run fmt lint test test-unit services-up services-down sqlx-prepare sqlx-check hook-install
+.PHONY: run migrate create-superadmin set-password fmt lint test test-unit services-up services-down sqlx-prepare sqlx-check hook-install
 
 run:
 	cargo run -p server
+
+migrate:
+	cargo run -p server -- migrate
+
+create-superadmin:
+	cargo run -p server -- create-superadmin "$(EMAIL)" "$(NAME)"
+
+set-password:
+	cargo run -p server -- set-password "$(EMAIL)"
 
 fmt:
 	cargo fmt --all

@@ -12,6 +12,7 @@ publish = false
 api = { path = "crates/api" }
 domain = { path = "crates/domain" }
 infra = { path = "crates/infra" }
+authkit = { path = "../authkit-rs" }
 
 anyhow = "1"
 async-trait = "0.1"

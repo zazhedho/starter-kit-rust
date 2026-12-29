@@ -1,10 +1,9 @@
 # Starter Kit Rust
 
-A template for Rust HTTP services: axum, PostgreSQL through sqlx, and optional Redis. The compiler enforces the
+A template for Rust HTTP services: axum, PostgreSQL through sqlx, and Redis. The compiler enforces the
 boundaries between layers, and one example module, `product`, shows every layer working.
 
-> **There is no authentication yet.** Every example endpoint is open. The server listens on `127.0.0.1` by default;
-> do not expose it before you protect its routes.
+Project API routes require a signed-in account. `/healthcheck` and `/readyz` are public.
 
 ## Quick start
 
@@ -12,14 +11,19 @@ You need [rustup](https://rustup.rs) (it installs the toolchain in `rust-toolcha
 
 ```bash
 cp .env.example .env
-make services-up        # PostgreSQL on 15432, Redis on 16379
-make run                # migrates, then serves on 127.0.0.1:8080
-curl -s localhost:8080/api/products
+make services-up        # PostgreSQL on 15432, Redis on 16379, Mailpit on 11025 and 18025
+make migrate
+make create-superadmin EMAIL=admin@example.test NAME='Starter Admin' # enter the password on stdin
+make run                # serves on 127.0.0.1:8080
+curl -s localhost:8080/healthcheck
 ```
 
 | Command | What it does |
 |---|---|
 | `make run` | run the server |
+| `make migrate` | run authkit and project migrations |
+| `make create-superadmin EMAIL=... NAME=...` | create the first superadmin; read the password from stdin |
+| `make set-password EMAIL=...` | change a password and end its sessions; read the password from stdin |
 | `make test` | start the services and run every test |
 | `make test-unit` | tests that need neither PostgreSQL nor Redis |
 | `make lint`, `make fmt` | check, or apply, formatting and clippy |
@@ -72,9 +76,15 @@ At startup every problem is reported at once, by variable name and without its v
 When `DATABASE_URL` is set, the others are not read at all. The pool settings `DB_MAX_CONNECTIONS` and
 `DB_ACQUIRE_TIMEOUT_SECONDS` apply in both cases.
 
-**Redis.** Optional. `REDIS_URL` or `REDIS_HOST` turns the [product cache](docs/modules/product.md#cache) on. When
-`REDIS_URL` is set, the other `REDIS_*` values are not read. A configured Redis must be reachable at startup; if it fails
-later, requests are served from PostgreSQL.
+**Redis.** Required for sessions, rate limits and the [product cache](docs/modules/product.md#cache). Set either
+`REDIS_URL` or `REDIS_HOST`; when `REDIS_URL` is set, the other `REDIS_*` values are not read. Redis must be reachable at
+startup, and `/readyz` reports 503 if it later becomes unavailable.
+
+**Authentication and email.** `JWT_SECRET` is required and must contain at least 32 bytes. Registration and email OTP
+are enabled by default, so configure SMTP with `SMTP_HOST`, `SMTP_FROM` and `PASSWORD_RESET_URL`. `SMTP_TLS` accepts
+`starttls`, `tls` or `none` and defaults to `starttls`; `SMTP_PORT` defaults to 587. Set `REGISTRATION_ENABLED=false`
+to close registration, or `REGISTER_OTP_ENABLED=false` to allow registration without email verification. For local
+development, Compose starts Mailpit; its inbox is at `http://127.0.0.1:18025`.
 
 ## Responses
 
@@ -92,8 +102,9 @@ Lists add `total_data`, `total_pages`, `current_page`, `next_page`, `prev_page` 
 
 ## Startup and shutdown
 
-`server` loads the configuration, connects to PostgreSQL and Redis, migrates (unless `RUN_MIGRATION=false`), then listens.
-`server migrate` only migrates and does not need Redis.
+`server` loads the configuration, connects to PostgreSQL and Redis, migrates authkit and the project (unless
+`RUN_MIGRATION=false`), then listens. `server migrate` runs both migrations and does not connect to Redis, but the
+current configuration still requires `REDIS_URL` or `REDIS_HOST` and `JWT_SECRET` to be set.
 
 On SIGINT or SIGTERM, `/readyz` answers 503 for `HTTP_SHUTDOWN_DELAY_SECONDS` while requests are still served. Then the
 listener closes, running requests finish and the connections close. All of it must fit in
@@ -104,7 +115,7 @@ listener closes, running requests finish and the connections close. All of it mu
 | 0 | clean shutdown, or `server migrate` finished |
 | 1 | invalid arguments or configuration, startup failure, or shutdown timed out |
 
-`/healthcheck` only says that the process answers. `/readyz` also pings PostgreSQL. It ignores Redis, which is only a cache.
+`/healthcheck` only says that the process answers. `/readyz` pings PostgreSQL and Redis within two seconds.
 
 ## Production
 
@@ -118,7 +129,8 @@ docker run --env-file .env -p 8080:8080 my-service
 docker run --env-file .env my-service migrate
 ```
 
-  Inside a container `127.0.0.1` is the container itself, so point `DB_HOST` and `REDIS_HOST` at your services.
+  Inside a container `127.0.0.1` is the container itself, so point `DB_HOST` and `REDIS_HOST` at your services, and set
+  `SMTP_HOST` to the SMTP service name.
   Docker does not read `--env-file` like the server reads `.env`: quotes become part of the value, so leave them out there.
 - `APP_ENV=production` logs JSON.
 - **Rolling back.** An older image refuses to start on a database that has newer migrations. Start it with

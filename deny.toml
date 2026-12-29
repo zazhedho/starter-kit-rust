@@ -9,6 +9,7 @@ allow = [
     "CDLA-Permissive-2.0",
     "ISC",
     "MIT",
+    "0BSD",
     "Unicode-3.0",
     "Zlib",
 ]

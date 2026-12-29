@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 api.workspace = true
+authkit.workspace = true
 async-trait.workspace = true
 axum = { workspace = true, features = ["http1", "tokio"] }
 domain.workspace = true
@@ -26,6 +27,7 @@ tracing.workspace = true
 tracing-subscriber = { workspace = true, features = ["ansi", "env-filter", "fmt", "json"] }
 
 [dev-dependencies]
+redis.workspace = true
 serde_json.workspace = true
 sqlx = { workspace = true, features = ["macros", "migrate", "postgres", "runtime-tokio"] }
 tokio = { workspace = true, features = ["io-util"] }

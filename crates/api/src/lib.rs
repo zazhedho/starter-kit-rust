@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use authkit::{Kit, signed_in};
 use axum::Router;
 use domain::product::ProductService;
 
@@ -22,9 +23,17 @@ pub struct Services {
     pub product: Arc<ProductService>,
 }
 
-pub fn router(services: Services, options: &HttpOptions, readiness: Arc<dyn Readiness>) -> Router {
+pub fn router(
+    services: Services,
+    kit: &Kit,
+    options: &HttpOptions,
+    readiness: Arc<dyn Readiness>,
+) -> Router {
+    let project_routes = Router::new()
+        .nest("/products", product::routes(services.product))
+        .route_layer(signed_in());
     let routes = Router::new()
-        .nest("/api/products", product::routes(services.product))
+        .nest("/api", kit.routes().merge(project_routes))
         .merge(health::routes(readiness));
-    middleware::with_middleware(routes, options)
+    middleware::with_middleware(routes, kit.layer(), options)
 }
