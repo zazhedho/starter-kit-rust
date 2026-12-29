@@ -11,6 +11,7 @@ You need [rustup](https://rustup.rs) (it installs the toolchain in `rust-toolcha
 
 ```bash
 cp .env.example .env
+openssl rand -base64 32 # paste the output into JWT_SECRET in .env
 make services-up        # PostgreSQL on 15432, Redis on 16379, Mailpit on 11025 and 18025
 make migrate
 make create-superadmin EMAIL=admin@example.test NAME='Starter Admin' # enter the password on stdin

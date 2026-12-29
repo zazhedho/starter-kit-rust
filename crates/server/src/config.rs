@@ -239,7 +239,7 @@ impl<F: Fn(&str) -> Option<String>> Reader<F> {
 
     fn smtp_credentials(&mut self) -> (Option<String>, Option<String>) {
         let username = self.get("SMTP_USERNAME");
-        let password = (self.lookup)("SMTP_PASSWORD");
+        let password = (self.lookup)("SMTP_PASSWORD").filter(|password| !password.is_empty());
         match (username, password) {
             (Some(username), Some(password)) => (Some(username), Some(password)),
             (None, None) => (None, None),
@@ -506,6 +506,23 @@ mod tests {
         let secret = format!("  {}  ", "x".repeat(32));
         let config = with_url(&[("JWT_SECRET", &secret)]).unwrap();
         assert_eq!(config.auth.jwt_secret, secret);
+    }
+
+    #[test]
+    fn empty_smtp_credentials_are_unset_but_username_still_requires_password() {
+        let config = with_url(&[("SMTP_USERNAME", ""), ("SMTP_PASSWORD", "")]).unwrap();
+        let smtp = config.smtp.unwrap();
+        assert!(smtp.username.is_none());
+        assert!(smtp.password.is_none());
+
+        let problem = problem(with_url(&[
+            ("SMTP_USERNAME", "mailer"),
+            ("SMTP_PASSWORD", ""),
+        ]));
+        assert!(
+            problem.contains("SMTP_USERNAME and SMTP_PASSWORD"),
+            "{problem}"
+        );
     }
 
     #[test]

@@ -23,6 +23,7 @@ pub struct CachedProductRepository {
     redis: ConnectionManager,
     key_prefix: String,
     ttl: Duration,
+    operation_timeout: Duration,
 }
 
 // Changing these fields needs a new version in the key prefix.
@@ -45,11 +46,22 @@ impl CachedProductRepository {
         app_name: &str,
         ttl: Duration,
     ) -> Self {
+        Self::with_operation_timeout(inner, redis, app_name, ttl, OPERATION_TIMEOUT)
+    }
+
+    fn with_operation_timeout(
+        inner: Arc<dyn ProductRepository>,
+        redis: ConnectionManager,
+        app_name: &str,
+        ttl: Duration,
+        operation_timeout: Duration,
+    ) -> Self {
         Self {
             inner,
             redis,
             key_prefix: format!("{app_name}:product:v1:"),
             ttl,
+            operation_timeout,
         }
     }
 
@@ -60,7 +72,9 @@ impl CachedProductRepository {
     /// `Err` means Redis is unavailable, so the caller should not try to write either.
     async fn read(&self, id: Uuid) -> Result<Option<Product>, Unavailable> {
         let read = async { Ok(self.redis.clone().get(self.key(id)).await?) };
-        let json: Option<String> = attempt("read", id, read).await.ok_or(Unavailable)?;
+        let json: Option<String> = attempt(self.operation_timeout, "read", id, read)
+            .await
+            .ok_or(Unavailable)?;
         let Some(json) = json else {
             return Ok(None);
         };
@@ -81,7 +95,7 @@ impl CachedProductRepository {
             let () = self.redis.clone().set_ex(self.key(id), json, ttl).await?;
             Ok(())
         };
-        attempt("write", id, write).await;
+        attempt(self.operation_timeout, "write", id, write).await;
     }
 
     async fn evict(&self, id: Uuid) {
@@ -89,16 +103,17 @@ impl CachedProductRepository {
             let () = self.redis.clone().del(self.key(id)).await?;
             Ok(())
         };
-        attempt("evict", id, evict).await;
+        attempt(self.operation_timeout, "evict", id, evict).await;
     }
 }
 
 async fn attempt<T>(
+    timeout: Duration,
     operation: &str,
     id: Uuid,
     work: impl Future<Output = CacheResult<T>>,
 ) -> Option<T> {
-    let result = match tokio::time::timeout(OPERATION_TIMEOUT, work).await {
+    let result = match tokio::time::timeout(timeout, work).await {
         Ok(result) => result,
         Err(elapsed) => Err(elapsed.into()),
     };
@@ -207,10 +222,20 @@ mod tests {
 
     // A new application name per test keeps parallel tests apart in one Redis.
     fn setup(url: &str) -> Setup {
+        setup_with_timeout(url, Duration::from_secs(5))
+    }
+
+    fn setup_with_timeout(url: &str, operation_timeout: Duration) -> Setup {
         let inner = Arc::new(FakeProductRepository::new());
         let app = format!("test-{}", Uuid::now_v7());
         let ttl = Duration::from_secs(60);
-        let cached = CachedProductRepository::new(inner.clone(), lazy(url), &app, ttl);
+        let cached = CachedProductRepository::with_operation_timeout(
+            inner.clone(),
+            lazy(url),
+            &app,
+            ttl,
+            operation_timeout,
+        );
         Setup { inner, cached, app }
     }
 
@@ -310,7 +335,7 @@ mod tests {
                 open.push(stream);
             }
         });
-        let setup = setup(&url);
+        let setup = setup_with_timeout(&url, OPERATION_TIMEOUT);
         let product = insert(&setup).await;
         let started = Instant::now();
         assert_eq!(setup.cached.find(product.id).await.unwrap(), product);
@@ -320,7 +345,7 @@ mod tests {
 
     #[tokio::test]
     async fn everything_works_while_redis_is_down() {
-        let setup = setup("redis://127.0.0.1:1");
+        let setup = setup_with_timeout("redis://127.0.0.1:1", OPERATION_TIMEOUT);
         let product = insert(&setup).await;
         assert!(setup.cached.find(product.id).await.is_ok());
         let update = setup.cached.update(product.id, &valid("A", 2)).await;
