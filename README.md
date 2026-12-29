@@ -81,11 +81,16 @@ When `DATABASE_URL` is set, the others are not read at all. The pool settings `D
 `REDIS_URL` or `REDIS_HOST`; when `REDIS_URL` is set, the other `REDIS_*` values are not read. Redis must be reachable at
 startup, and `/readyz` reports 503 if it later becomes unavailable.
 
-**Authentication and email.** `JWT_SECRET` is required and must contain at least 32 bytes. Registration and email OTP
+**Authentication and email.** `JWT_SECRET` is required and must contain at least 32 characters. Registration and email OTP
 are enabled by default, so configure SMTP with `SMTP_HOST`, `SMTP_FROM` and `PASSWORD_RESET_URL`. `SMTP_TLS` accepts
 `starttls`, `tls` or `none` and defaults to `starttls`; `SMTP_PORT` defaults to 587. Set `REGISTRATION_ENABLED=false`
 to close registration, or `REGISTER_OTP_ENABLED=false` to allow registration without email verification. For local
 development, Compose starts Mailpit; its inbox is at `http://127.0.0.1:18025`.
+
+**Client addresses.** Login and other rate limits count per client IP. `X-Forwarded-For` is only believed when the
+connection comes from an address in `TRUSTED_PROXIES` (IPs or CIDRs, separated by commas). List your reverse proxy there:
+without it, everyone behind the proxy shares one address and one limit. List only proxies you run, because a trusted
+address can claim any client IP.
 
 ## Responses
 

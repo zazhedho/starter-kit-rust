@@ -169,8 +169,8 @@ impl<F: Fn(&str) -> Option<String>> Reader<F> {
 
     fn auth(&mut self, app_name: &str) -> (AuthConfig, Option<SmtpOptions>) {
         let jwt_secret = (self.lookup)("JWT_SECRET").unwrap_or_default();
-        if jwt_secret.len() < 32 {
-            self.problem("JWT_SECRET", "must contain at least 32 bytes");
+        if jwt_secret.chars().count() < 32 {
+            self.problem("JWT_SECRET", "must contain at least 32 characters");
         }
         let registration_enabled =
             self.parse("REGISTRATION_ENABLED", true, "must be true or false");
@@ -502,6 +502,10 @@ mod tests {
             config.smtp.as_ref().unwrap().password.as_deref(),
             Some("  s3cret!  ")
         );
+
+        // authkit counts characters, so 31 of them are too few however many bytes they take.
+        let short = problem(with_url(&[("JWT_SECRET", &"é".repeat(31))]));
+        assert!(short.contains("JWT_SECRET"), "{short}");
 
         let secret = format!("  {}  ", "x".repeat(32));
         let config = with_url(&[("JWT_SECRET", &secret)]).unwrap();
