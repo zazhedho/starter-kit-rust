@@ -32,13 +32,6 @@ impl SenderMailer {
         timeout: Duration,
     ) -> Result<Self, MailError> {
         let base_url = sender_base_url(&url)?;
-        if app_name.chars().count() > 100
-            || sender_id
-                .as_ref()
-                .is_some_and(|sender_id| sender_id.chars().count() > 100)
-        {
-            return Err(MailError::new("invalid service-sender configuration"));
-        }
         let api_key = api_key_header(&api_key)?;
         let client = reqwest::Client::builder()
             .no_proxy()
@@ -63,7 +56,8 @@ impl SenderMailer {
             .json(body)
             .send()
             .await
-            .map_err(transport_error)?;
+            // The cause can quote the URL, so only the fixed text goes on.
+            .map_err(|_| MailError::new("service-sender is unavailable"))?;
         let status = response.status();
         if status == reqwest::StatusCode::ACCEPTED {
             Ok(())
@@ -141,7 +135,7 @@ impl Mailer for SenderMailer {
     }
 }
 
-fn sender_base_url(value: &str) -> Result<String, MailError> {
+pub fn sender_base_url(value: &str) -> Result<String, MailError> {
     let url =
         reqwest::Url::parse(value).map_err(|_| MailError::new("invalid service-sender URL"))?;
     let authority = value
@@ -161,7 +155,7 @@ fn sender_base_url(value: &str) -> Result<String, MailError> {
     Ok(url.as_str().trim_end_matches('/').to_owned())
 }
 
-fn api_key_header(value: &str) -> Result<HeaderValue, MailError> {
+pub fn api_key_header(value: &str) -> Result<HeaderValue, MailError> {
     if value.is_empty() {
         return Err(MailError::new("invalid service-sender API key"));
     }
@@ -173,11 +167,6 @@ fn api_key_header(value: &str) -> Result<HeaderValue, MailError> {
 
 fn lifetime(ttl: Duration) -> u64 {
     (ttl.as_secs() / 60).max(1)
-}
-
-fn transport_error(error: reqwest::Error) -> MailError {
-    let _safe_error = error.without_url();
-    MailError::new("service-sender is unavailable")
 }
 
 #[cfg(test)]

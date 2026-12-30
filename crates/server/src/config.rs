@@ -9,6 +9,8 @@ use infra::redis::RedisConnection;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::LevelFilter;
 
+use crate::sender::{api_key_header, sender_base_url};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Environment {
     Development,
@@ -194,7 +196,7 @@ impl<F: Fn(&str) -> Option<String>> Reader<F> {
         let register_otp_enabled =
             self.parse("REGISTER_OTP_ENABLED", true, "must be true or false");
         let (smtp, sender, reset_url) = if let Some(url) = self.get("SENDER_URL") {
-            if !valid_sender_url(&url) {
+            if sender_base_url(&url).is_err() {
                 self.problem(
                     "SENDER_URL",
                     "must be an HTTP or HTTPS URL without user information, a query or a fragment",
@@ -283,7 +285,7 @@ impl<F: Fn(&str) -> Option<String>> Reader<F> {
     fn sender_api_key(&mut self) -> String {
         match (self.lookup)("SENDER_API_KEY") {
             Some(api_key) if !api_key.is_empty() => {
-                if reqwest::header::HeaderValue::from_bytes(api_key.as_bytes()).is_err() {
+                if api_key_header(&api_key).is_err() {
                     self.problem("SENDER_API_KEY", "must be a valid HTTP header value");
                 }
                 api_key
@@ -427,23 +429,6 @@ fn parse_origin(origin: &str) -> Option<HeaderValue> {
         return None;
     }
     origin.parse().ok()
-}
-
-fn valid_sender_url(value: &str) -> bool {
-    let Ok(url) = reqwest::Url::parse(value) else {
-        return false;
-    };
-    let authority = value
-        .split_once("://")
-        .map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or_default())
-        .unwrap_or_default();
-    matches!(url.scheme(), "http" | "https")
-        && url.host_str().is_some()
-        && url.username().is_empty()
-        && url.password().is_none()
-        && !authority.contains('@')
-        && url.query().is_none()
-        && url.fragment().is_none()
 }
 
 fn parse_proxy(value: &str) -> Option<IpNet> {
