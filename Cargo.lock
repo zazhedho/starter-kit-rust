@@ -117,7 +117,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 [[package]]
 name = "authkit"
 version = "0.1.0"
-source = "git+https://github.com/zazhedho/authkit-rs?tag=v0.1.0-rc.1#144322afaf1b9bd70610469b54e6a99baa8a3077"
+source = "git+https://github.com/zazhedho/authkit-rs?tag=v0.1.0#144322afaf1b9bd70610469b54e6a99baa8a3077"
 dependencies = [
  "argon2",
  "async-trait",
