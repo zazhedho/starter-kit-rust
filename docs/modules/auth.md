@@ -16,7 +16,7 @@ README for token rules, payloads, error envelopes and guard behavior.
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | SMTP sender. Compose uses Mailpit on `127.0.0.1:11025` for local development. |
 | `SENDER_URL`, `SENDER_API_KEY`, `SENDER_ID` | Service-sender integration; when `SENDER_URL` is set, `SMTP_*` is ignored. |
 | `TRUSTED_PROXIES` | Comma-separated proxy IPs or CIDRs used for client IP rate limits. |
-| `REDIS_URL` or `REDIS_HOST` | Redis is required for sessions, limits, OTP and reset tokens. |
+| `REDIS_URL` or `REDIS_HOST` | Redis 6.2 or newer is required for sessions, limits, OTP and reset tokens. |
 
 The service-sender takes precedence over SMTP. Outside local Mailpit, use TLS for SMTP and HTTPS for service-sender.
 Never log passwords, API keys, tokens, OTPs, reset links or connection URLs. If Redis is unavailable, protected routes

@@ -14,7 +14,7 @@ cp .env.example .env
 openssl rand -base64 32 # paste the output into JWT_SECRET in .env
 make services-up        # PostgreSQL on 15432, Redis on 16379, Mailpit on 11025 and 18025
 make migrate
-make create-superadmin EMAIL=admin@example.test NAME='Starter Admin' # enter the password on stdin
+make create-superadmin EMAIL=admin@example.test NAME='Starter Admin' # type the password, it stays hidden
 make run                # leave the server running; use a second terminal below
 ```
 
@@ -106,7 +106,7 @@ At startup every problem is reported at once, by variable name and without its v
 When `DATABASE_URL` is set, the others are not read at all. The pool settings `DB_MAX_CONNECTIONS` and
 `DB_ACQUIRE_TIMEOUT_SECONDS` apply in both cases.
 
-**Redis.** Required for sessions, rate limits, permission checks and the [product cache](docs/modules/product.md#cache). Set either
+**Redis.** Version 6.2 or newer is required for sessions, rate limits, permission checks and the [product cache](docs/modules/product.md#cache). Set either
 `REDIS_URL` or `REDIS_HOST`; when `REDIS_URL` is set, the other `REDIS_*` values are not read. Redis must be reachable at
 startup. If it later becomes unavailable, `/readyz` and protected routes return 503; authentication cannot proceed until
 Redis is back.

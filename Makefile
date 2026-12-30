@@ -4,6 +4,9 @@ DEV_REDIS_URL := redis://127.0.0.1:16379/0
 DEV_MAILPIT_URL := http://127.0.0.1:18025
 AUTHKIT_DIR = $(shell cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "authkit") | .manifest_path' | head -n 1 | sed 's:/Cargo.toml$$::')
 
+# Keeps a typed password off the screen; piped input is untouched.
+HIDE_INPUT := if [ -t 0 ]; then echo 'Type the password and press Enter; it stays hidden.'; stty -echo; trap 'stty echo' EXIT; trap 'exit 130' INT TERM; fi
+
 .PHONY: run migrate create-superadmin set-password fmt lint test test-unit services-up services-down ensure-database sqlx-prepare sqlx-check hook-install
 
 run:
@@ -13,10 +16,10 @@ migrate:
 	cargo run -p server -- migrate
 
 create-superadmin:
-	cargo run -p server -- create-superadmin "$(EMAIL)" "$(NAME)"
+	@$(HIDE_INPUT); cargo run -p server -- create-superadmin "$$EMAIL" "$$NAME"
 
 set-password:
-	cargo run -p server -- set-password "$(EMAIL)"
+	@$(HIDE_INPUT); cargo run -p server -- set-password "$$EMAIL"
 
 fmt:
 	cargo fmt --all
