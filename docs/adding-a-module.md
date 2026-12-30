@@ -18,13 +18,16 @@ Declare the module in `crates/domain/src/lib.rs`. Run `cargo test -p domain`.
 
 ## 2. Database: `migrations/` and `crates/infra/src/order/`
 
-1. Add a migration pair, see [migrations/README.md](../migrations/README.md). Name each constraint you will handle.
+1. Add a migration pair, see [migrations/README.md](../migrations/README.md). Name each constraint you will handle. If
+   routes need permissions, add fixed permission IDs and grant them to `admin` in this migration. Permission resources
+   and actions must be non-empty and contain no colon.
 2. Write `postgres.rs` with `sqlx::query_as!`, and translate database errors to `OrderError` in one function. Decide
    conflicts from the constraint name, not from a query before the insert: two requests can pass that check together.
 3. Declare the module in `crates/infra/src/lib.rs`.
 4. Run `make sqlx-prepare`, then commit `.sqlx` with your change. Until then the build reports that a query has no cached
    data.
-5. Test with `#[sqlx::test(migrator = "crate::database::MIGRATOR")]`; each test gets its own database.
+5. Use `#[sqlx::test(migrations = false)]`; each test gets its own database. Call
+   `crate::database::migrate_for_test(&pool).await` to run authkit migrations before project migrations.
 
 ## 3. API: `crates/api/src/order/`
 
@@ -38,6 +41,21 @@ Declare the module in `crates/domain/src/lib.rs`. Run `cargo test -p domain`.
 In `crates/api/src/lib.rs`, declare the module, add a field to `Services` and nest the routes. The compiler then points
 at the two places that build `Services`: `crates/api/src/testing.rs`, where the new field gets the fake, and
 `crates/server/src/app.rs`. In the module's tests, take `testing::services()` and replace only your own field.
+
+Apply a permission to each method before merging its `MethodRouter`:
+
+```rust
+use authkit::can;
+use axum::routing::{get, post};
+
+get(list)
+    .route_layer(can("orders", "list"))
+    .merge(post(create).route_layer(can("orders", "create")))
+```
+
+In module tests, use `router_as(services(), None)` to check that the request returns 401. Give a test `Scope` a different
+permission with `Scope::for_test` and check that the same request returns 403. Also check that the matching permission
+reaches the handler. Keep the permission definitions in the module migration; the API does not create permission rows.
 
 ## 4. Wiring: `crates/server/src/app.rs`
 

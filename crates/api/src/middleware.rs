@@ -1,9 +1,10 @@
 use std::any::Any;
 use std::time::{Duration, Instant};
 
+use authkit::AuthLayer;
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, Request, State};
-use axum::http::header::CONTENT_TYPE;
+use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
@@ -25,8 +26,9 @@ pub struct HttpOptions {
 }
 
 /// Layers added later run earlier, so the request id covers every other layer.
-pub(crate) fn with_middleware(routes: Router, options: &HttpOptions) -> Router {
+pub(crate) fn with_middleware(routes: Router, auth: AuthLayer, options: &HttpOptions) -> Router {
     let router = routes
+        .layer(auth)
         .fallback(async || ApiError::NotFound("The route does not exist"))
         .method_not_allowed_fallback(async || ApiError::MethodNotAllowed)
         .layer(DefaultBodyLimit::max(options.max_body_bytes))
@@ -46,7 +48,7 @@ fn cors(origins: &[HeaderValue]) -> Option<CorsLayer> {
     let layer = CorsLayer::new()
         .allow_origin(origins.to_vec())
         .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
-        .allow_headers([CONTENT_TYPE, REQUEST_ID_HEADER])
+        .allow_headers([AUTHORIZATION, CONTENT_TYPE, REQUEST_ID_HEADER])
         .expose_headers([REQUEST_ID_HEADER]);
     Some(layer)
 }
@@ -66,8 +68,11 @@ async fn timeout(State(limit): State<Duration>, request: Request, next: Next) ->
         .unwrap_or_else(|_| ApiError::Timeout.into_response())
 }
 
-async fn request_context(request: Request, next: Next) -> Response {
+async fn request_context(mut request: Request, next: Next) -> Response {
     let id = incoming_id(request.headers()).unwrap_or_else(Uuid::new_v4);
+    if let Ok(value) = HeaderValue::from_str(&id.to_string()) {
+        request.headers_mut().insert(REQUEST_ID_HEADER, value);
+    }
     let method = request.method().clone();
     let path = request.uri().path().to_owned();
     let started = Instant::now();
@@ -112,6 +117,7 @@ mod tests {
     use super::*;
     use crate::extract::{Json, Path, Query};
     use crate::testing::{assert_error, get, options, request, send};
+    use authkit::Kit;
     use axum::body::Body;
     use axum::routing;
     use serde::Deserialize;
@@ -128,6 +134,17 @@ mod tests {
     fn app(options: &HttpOptions) -> Router {
         let routes = Router::new()
             .route("/", routing::get(async || crate::response::success_empty()))
+            .route(
+                "/request-id",
+                routing::get(async |headers: HeaderMap| {
+                    axum::Json(serde_json::json!({
+                        "request_id": headers
+                            .get(REQUEST_ID_HEADER)
+                            .and_then(|value| value.to_str().ok())
+                            .unwrap_or_default()
+                    }))
+                }),
+            )
             .route("/json", routing::post(async |_: Json<Input>| "ok"))
             .route("/query", routing::get(async |_: Query<Input>| "ok"))
             .route("/path/{id}", routing::get(async |_: Path<Uuid>| "ok"))
@@ -140,7 +157,7 @@ mod tests {
                 "/internal",
                 routing::get(async || ApiError::Internal("s3cret".into())),
             );
-        with_middleware(routes, options)
+        with_middleware(routes, Kit::for_test(None).layer(), options)
     }
 
     async fn panics() {
@@ -168,6 +185,25 @@ mod tests {
         let id = reply.headers["x-request-id"].to_str().unwrap();
         assert!(Uuid::parse_str(id).is_ok());
         assert_eq!(reply.body["log_id"], id);
+    }
+
+    #[tokio::test]
+    async fn normalized_request_id_reaches_the_handler() {
+        for incoming in [None, Some(ID), Some("invalid")] {
+            let mut request = get("/request-id");
+            if let Some(incoming) = incoming {
+                request
+                    .headers_mut()
+                    .insert("x-request-id", incoming.parse().unwrap());
+            }
+            let reply = send(&app(&options()), request).await;
+            let id = reply.headers["x-request-id"].to_str().unwrap();
+            assert!(Uuid::parse_str(id).is_ok());
+            assert_eq!(reply.body["request_id"], id);
+            if incoming == Some(ID) {
+                assert_eq!(id, ID);
+            }
+        }
     }
 
     #[tokio::test]
@@ -242,6 +278,7 @@ mod tests {
             .uri("/")
             .header("origin", origin)
             .header("access-control-request-method", "GET")
+            .header("access-control-request-headers", "authorization")
             .body(Body::empty())
             .unwrap()
     }
@@ -266,6 +303,15 @@ mod tests {
                 reply.headers["access-control-allow-origin"],
                 "https://a.test"
             );
+            if method == "OPTIONS" {
+                assert!(
+                    reply.headers["access-control-allow-headers"]
+                        .to_str()
+                        .unwrap()
+                        .to_ascii_lowercase()
+                        .contains("authorization")
+                );
+            }
             let reply = send(&app, from_origin(method, "https://b.test")).await;
             assert!(!reply.headers.contains_key("access-control-allow-origin"));
         }

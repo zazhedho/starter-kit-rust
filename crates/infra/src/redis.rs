@@ -6,6 +6,8 @@ use redis::{Client, ConnectionInfo, IntoConnectionInfo, RedisConnectionInfo};
 pub use redis::aio::ConnectionManager;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+// The library's 500 ms turns a busy moment into 503 answers.
+const RESPONSE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Holds a password, so it must not implement `Debug`.
 pub enum RedisConnection {
@@ -40,7 +42,8 @@ pub async fn connect(connection: &RedisConnection) -> Result<ConnectionManager, 
 }
 
 pub(crate) fn lazy_manager(client: Client) -> redis::RedisResult<ConnectionManager> {
-    ConnectionManager::new_lazy_with_config(client, ConnectionManagerConfig::new())
+    let config = ConnectionManagerConfig::new().set_response_timeout(Some(RESPONSE_TIMEOUT));
+    ConnectionManager::new_lazy_with_config(client, config)
 }
 
 async fn ping(client: &Client) -> redis::RedisResult<()> {

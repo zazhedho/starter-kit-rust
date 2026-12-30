@@ -12,7 +12,7 @@ fn root() -> PathBuf {
     manifest.ancestors().nth(2).unwrap().to_owned()
 }
 
-fn dependencies(package: &str) -> Vec<String> {
+fn package_dependencies(package: &str) -> Vec<(String, Option<String>)> {
     let output = Command::new(env!("CARGO"))
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .current_dir(root())
@@ -22,10 +22,22 @@ fn dependencies(package: &str) -> Vec<String> {
     let packages = metadata["packages"].as_array().unwrap();
     let package = packages.iter().find(|p| p["name"] == package).unwrap();
     let dependencies = package["dependencies"].as_array().unwrap();
-    let mut names: Vec<_> = dependencies
+    dependencies
         .iter()
-        .filter(|d| d["kind"].is_null())
-        .map(|d| d["name"].as_str().unwrap().to_owned())
+        .map(|dependency| {
+            (
+                dependency["name"].as_str().unwrap().to_owned(),
+                dependency["kind"].as_str().map(str::to_owned),
+            )
+        })
+        .collect()
+}
+
+fn dependencies(package: &str) -> Vec<String> {
+    let mut names: Vec<_> = package_dependencies(package)
+        .into_iter()
+        .filter(|(_, kind)| kind.is_none())
+        .map(|(name, _)| name)
         .collect();
     names.sort();
     names
@@ -68,6 +80,22 @@ fn layers_do_not_depend_on_each_other() {
             assert!(!found, "{package} must not depend on {name}");
         }
     }
+}
+
+#[test]
+fn authkit_dependencies_follow_layer_rules() {
+    let api = package_dependencies("api");
+    assert!(api.contains(&("authkit".to_owned(), None)));
+
+    let infra = package_dependencies("infra");
+    assert!(!infra.contains(&("authkit".to_owned(), None)));
+    assert!(infra.contains(&("authkit".to_owned(), Some("dev".to_owned()))));
+
+    assert!(
+        !package_dependencies("domain")
+            .iter()
+            .any(|(name, _)| name == "authkit")
+    );
 }
 
 #[test]

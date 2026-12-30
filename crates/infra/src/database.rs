@@ -87,6 +87,12 @@ pub async fn migrate(pool: &PgPool) -> Result<(), DatabaseError> {
     MIGRATOR.run(pool).await.map_err(DatabaseError::Migrate)
 }
 
+#[cfg(test)]
+pub(crate) async fn migrate_for_test(pool: &PgPool) {
+    authkit::migrate(pool).await.unwrap();
+    migrate(pool).await.unwrap();
+}
+
 pub async fn ping(pool: &PgPool) -> bool {
     sqlx::query("SELECT 1").execute(pool).await.is_ok()
 }
@@ -170,7 +176,7 @@ mod tests {
 
     #[sqlx::test(migrations = false)]
     async fn migrate_can_run_twice(pool: PgPool) {
-        migrate(&pool).await.unwrap();
+        migrate_for_test(&pool).await;
         migrate(&pool).await.unwrap();
         sqlx::query("SELECT version FROM _sqlx_migrations")
             .execute(&pool)

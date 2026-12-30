@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
+use authkit::can;
 use axum::Router;
-use axum::routing::get;
+use axum::routing::{delete, get, post, put};
 use domain::product::ProductService;
 
 mod dto;
@@ -10,12 +11,18 @@ mod handler;
 
 pub(crate) fn routes(service: Arc<ProductService>) -> Router {
     Router::new()
-        .route("/", get(handler::list).post(handler::create))
+        .route(
+            "/",
+            get(handler::list)
+                .route_layer(can("products", "list"))
+                .merge(post(handler::create).route_layer(can("products", "create"))),
+        )
         .route(
             "/{id}",
             get(handler::get)
-                .put(handler::update)
-                .delete(handler::delete),
+                .route_layer(can("products", "view"))
+                .merge(put(handler::update).route_layer(can("products", "update")))
+                .merge(delete(handler::delete).route_layer(can("products", "delete"))),
         )
         .with_state(service)
 }
@@ -23,12 +30,13 @@ pub(crate) fn routes(service: Arc<ProductService>) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use authkit::Scope;
     use domain::product::fake::FakeProductRepository;
     use serde_json::{Value, json};
     use time::OffsetDateTime;
     use time::format_description::well_known::Rfc3339;
 
-    use crate::testing::{Reply, assert_error, get, request, router, send, services};
+    use crate::testing::{Reply, assert_error, get, request, router, router_as, send, services};
 
     const PRODUCTS: &str = "/api/products";
     const MISSING: &str = "/api/products/0b8f6c1e-4f0a-4c63-9d3c-0c5a2f1f7a11";
@@ -245,5 +253,49 @@ mod tests {
         assert_eq!(send(&app, get("/api/missing")).await.status, 404);
         let reply = send(&app, request("PATCH", PRODUCTS, "")).await;
         assert_error(&reply, 405, "Method not allowed", "method_not_allowed");
+    }
+
+    #[tokio::test]
+    async fn every_product_route_requires_its_own_permission() {
+        let permissions = ["list", "view", "create", "update", "delete"];
+        let routes = [
+            ("GET", PRODUCTS, "list", ""),
+            ("GET", MISSING, "view", ""),
+            (
+                "POST",
+                PRODUCTS,
+                "create",
+                r#"{"sku":"A","name":"Kopi","price":1}"#,
+            ),
+            (
+                "PUT",
+                MISSING,
+                "update",
+                r#"{"sku":"A","name":"Kopi","price":1}"#,
+            ),
+            ("DELETE", MISSING, "delete", ""),
+        ];
+
+        for (method, path, action, body) in routes {
+            let response = send(&router_as(services(), None), request(method, path, body)).await;
+            assert_eq!(response.status.as_u16(), 401, "{method} {path}");
+
+            let other_permissions: Vec<_> = permissions
+                .iter()
+                .copied()
+                .filter(|permission| *permission != action)
+                .map(|permission| ("products", permission))
+                .collect();
+            let scope = Some(Scope::for_test(&other_permissions));
+            let response = send(&router_as(services(), scope), request(method, path, body)).await;
+            assert_eq!(response.status.as_u16(), 403, "{method} {path}");
+
+            let scope = Some(Scope::for_test(&[("products", action)]));
+            let response = send(&router_as(services(), scope), request(method, path, body)).await;
+            assert!(
+                ![401, 403].contains(&response.status.as_u16()),
+                "{method} {path}"
+            );
+        }
     }
 }

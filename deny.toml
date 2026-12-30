@@ -9,6 +9,7 @@ allow = [
     "CDLA-Permissive-2.0",
     "ISC",
     "MIT",
+    "0BSD",
     "Unicode-3.0",
     "Zlib",
 ]
@@ -17,6 +18,8 @@ allow = [
 ignore = true
 
 [bans]
+# rustls allows one crypto provider per program; aws-lc-rs is the one, and a second makes Redis over TLS panic.
+deny = [{ name = "ring" }]
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
@@ -24,3 +27,4 @@ allow-wildcard-paths = true
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+allow-git = ["https://github.com/zazhedho/authkit-rs"]

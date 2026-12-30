@@ -128,6 +128,7 @@ fn contains_pattern(search: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::database::migrate_for_test;
     use domain::product::ProductInput;
     use domain::shared::PageRequest;
 
@@ -153,8 +154,9 @@ mod tests {
             .unwrap()
     }
 
-    #[sqlx::test(migrator = "crate::database::MIGRATOR")]
+    #[sqlx::test(migrations = false)]
     async fn insert_then_find_returns_the_same_product(pool: PgPool) {
+        migrate_for_test(&pool).await;
         let repository = PgProductRepository::new(pool);
         let id = Uuid::now_v7();
         let product = repository
@@ -168,8 +170,9 @@ mod tests {
         assert_eq!(repository.find(id).await.unwrap(), product);
     }
 
-    #[sqlx::test(migrator = "crate::database::MIGRATOR")]
+    #[sqlx::test(migrations = false)]
     async fn concurrent_inserts_with_one_sku_store_one_product(pool: PgPool) {
+        migrate_for_test(&pool).await;
         let repository = PgProductRepository::new(pool);
         let product = valid("abc", "Kopi", 1);
         let (first, second) = tokio::join!(
@@ -185,8 +188,9 @@ mod tests {
         assert!(matches!(rejected, Err(ProductError::SkuTaken)));
     }
 
-    #[sqlx::test(migrator = "crate::database::MIGRATOR")]
+    #[sqlx::test(migrations = false)]
     async fn update_changes_the_fields_and_updated_at(pool: PgPool) {
+        migrate_for_test(&pool).await;
         let repository = PgProductRepository::new(pool);
         let before = insert(&repository, "abc", "Kopi").await;
         let after = repository
@@ -199,8 +203,9 @@ mod tests {
         assert_eq!(repository.find(before.id).await.unwrap(), after);
     }
 
-    #[sqlx::test(migrator = "crate::database::MIGRATOR")]
+    #[sqlx::test(migrations = false)]
     async fn update_to_another_products_sku_is_taken(pool: PgPool) {
+        migrate_for_test(&pool).await;
         let repository = PgProductRepository::new(pool);
         insert(&repository, "abc", "Kopi").await;
         let other = insert(&repository, "xyz", "Teh").await;
@@ -208,8 +213,9 @@ mod tests {
         assert!(matches!(result, Err(ProductError::SkuTaken)));
     }
 
-    #[sqlx::test(migrator = "crate::database::MIGRATOR")]
+    #[sqlx::test(migrations = false)]
     async fn delete_removes_the_product(pool: PgPool) {
+        migrate_for_test(&pool).await;
         let repository = PgProductRepository::new(pool);
         let product = insert(&repository, "abc", "Kopi").await;
         repository.delete(product.id).await.unwrap();
@@ -217,8 +223,9 @@ mod tests {
         assert!(matches!(result, Err(ProductError::NotFound)));
     }
 
-    #[sqlx::test(migrator = "crate::database::MIGRATOR")]
+    #[sqlx::test(migrations = false)]
     async fn missing_rows_are_not_found(pool: PgPool) {
+        migrate_for_test(&pool).await;
         let repository = PgProductRepository::new(pool);
         let id = Uuid::now_v7();
         let find = repository.find(id).await;
@@ -229,8 +236,9 @@ mod tests {
         assert!(matches!(delete, Err(ProductError::NotFound)));
     }
 
-    #[sqlx::test(migrator = "crate::database::MIGRATOR")]
+    #[sqlx::test(migrations = false)]
     async fn list_is_newest_first_and_paged(pool: PgPool) {
+        migrate_for_test(&pool).await;
         let repository = PgProductRepository::new(pool);
         for sku in ["A", "B", "C"] {
             insert(&repository, sku, "Kopi").await;
@@ -250,8 +258,9 @@ mod tests {
         assert_eq!((past_the_end.items.len(), past_the_end.total), (0, 3));
     }
 
-    #[sqlx::test(migrator = "crate::database::MIGRATOR")]
+    #[sqlx::test(migrations = false)]
     async fn search_ignores_case_and_covers_sku_and_name(pool: PgPool) {
+        migrate_for_test(&pool).await;
         let repository = PgProductRepository::new(pool);
         insert(&repository, "KP-1", "Arabika").await;
         insert(&repository, "TH-1", "Teh kp").await;
@@ -260,8 +269,9 @@ mod tests {
         assert_eq!((found.items.len(), found.total), (2, 2));
     }
 
-    #[sqlx::test(migrator = "crate::database::MIGRATOR")]
+    #[sqlx::test(migrations = false)]
     async fn search_treats_wildcards_as_text(pool: PgPool) {
+        migrate_for_test(&pool).await;
         let repository = PgProductRepository::new(pool);
         for (sku, name) in [
             ("A", "100% kopi"),
@@ -278,8 +288,9 @@ mod tests {
         }
     }
 
-    #[sqlx::test(migrator = "crate::database::MIGRATOR")]
+    #[sqlx::test(migrations = false)]
     async fn a_closed_pool_is_a_repository_error(pool: PgPool) {
+        migrate_for_test(&pool).await;
         let repository = PgProductRepository::new(pool.clone());
         pool.close().await;
         let result = repository.find(Uuid::now_v7()).await;
