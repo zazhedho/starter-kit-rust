@@ -7,7 +7,7 @@ Project API routes require a signed-in account. `/healthcheck` and `/readyz` are
 
 ## Quick start
 
-You need [rustup](https://rustup.rs) (it installs the toolchain in `rust-toolchain.toml`) and Docker.
+You need [rustup](https://rustup.rs) (it installs the toolchain in `rust-toolchain.toml`), Docker and `jq`.
 
 ```bash
 cp .env.example .env

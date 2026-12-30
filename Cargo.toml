@@ -20,6 +20,7 @@ axum = { version = "0.8", default-features = false }
 thiserror = "2"
 dotenvy = "0.15"
 redis = { version = "1.8", default-features = false }
+# Behind 0.13 on purpose: with ring it needs a rustls function that is deprecated, and lint refuses it.
 reqwest = { version = "0.12", default-features = false, features = [
     "json",
     "rustls-tls-webpki-roots",

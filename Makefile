@@ -2,7 +2,7 @@
 DEV_DATABASE_URL := postgres://postgres:postgres@127.0.0.1:15432/starter_kit
 DEV_REDIS_URL := redis://127.0.0.1:16379/0
 DEV_MAILPIT_URL := http://127.0.0.1:18025
-AUTHKIT_DIR := $(shell cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "authkit") | .manifest_path' | head -n 1 | sed 's:/Cargo.toml$$::')
+AUTHKIT_DIR = $(shell cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "authkit") | .manifest_path' | head -n 1 | sed 's:/Cargo.toml$$::')
 
 .PHONY: run migrate create-superadmin set-password fmt lint test test-unit services-up services-down ensure-database sqlx-prepare sqlx-check hook-install
 
