@@ -15,7 +15,8 @@ use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 
-use crate::config::Config;
+use crate::config::{Config, ServiceSenderOptions};
+use crate::sender::SenderMailer;
 
 const READY_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -139,12 +140,25 @@ fn make_kit(config: &mut Config, pool: &PgPool, redis: ConnectionManager) -> any
         config.auth.clone(),
         pool.clone(),
         redis,
-        mailer(config.smtp.take())?,
+        mailer(config.smtp.take(), config.sender.take())?,
     )
     .context("cannot initialize authkit")
 }
 
-fn mailer(smtp: Option<SmtpOptions>) -> anyhow::Result<Option<Arc<dyn Mailer>>> {
+fn mailer(
+    smtp: Option<SmtpOptions>,
+    sender: Option<ServiceSenderOptions>,
+) -> anyhow::Result<Option<Arc<dyn Mailer>>> {
+    if let Some(sender) = sender {
+        return SenderMailer::new(
+            sender.url,
+            sender.api_key,
+            sender.sender_id,
+            sender.app_name,
+        )
+        .map(|mailer| Some(Arc::new(mailer) as Arc<dyn Mailer>))
+        .context("cannot configure service-sender");
+    }
     smtp.map(|options| SmtpMailer::new(options).map(|mailer| Arc::new(mailer) as Arc<dyn Mailer>))
         .transpose()
         .context("cannot configure SMTP")
@@ -202,6 +216,7 @@ mod tests {
             redis: RedisConnection::Url(test_url("TEST_REDIS_URL")),
             auth,
             smtp: None,
+            sender: None,
             product_cache_ttl: Duration::from_secs(60),
             run_migration: true,
             http: HttpOptions {
@@ -212,6 +227,27 @@ mod tests {
             shutdown_delay: Duration::from_millis(300),
             shutdown_timeout: Duration::from_secs(5),
         }
+    }
+
+    #[test]
+    fn service_sender_takes_precedence_over_smtp() {
+        let smtp = SmtpOptions {
+            host: "localhost".to_owned(),
+            port: 0,
+            username: None,
+            password: None,
+            from: "not-an-address".to_owned(),
+            tls: authkit::SmtpTls::None,
+            app_name: "Shop".to_owned(),
+        };
+        let sender = ServiceSenderOptions {
+            url: "http://sender.test".to_owned(),
+            api_key: "api-key-secret".to_owned(),
+            sender_id: None,
+            app_name: "Shop".to_owned(),
+        };
+
+        assert!(mailer(Some(smtp), Some(sender)).is_ok_and(|mailer| mailer.is_some()));
     }
 
     struct Running {

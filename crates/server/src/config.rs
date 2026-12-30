@@ -37,11 +37,20 @@ pub struct Config {
     pub redis: RedisConnection,
     pub auth: AuthConfig,
     pub smtp: Option<SmtpOptions>,
+    pub sender: Option<ServiceSenderOptions>,
     pub product_cache_ttl: Duration,
     pub run_migration: bool,
     pub http: HttpOptions,
     pub shutdown_delay: Duration,
     pub shutdown_timeout: Duration,
+}
+
+/// Holds an API key, so it must not implement `Debug`.
+pub struct ServiceSenderOptions {
+    pub url: String,
+    pub api_key: String,
+    pub sender_id: Option<String>,
+    pub app_name: String,
 }
 
 /// Names every variable with a problem and never quotes a value.
@@ -72,7 +81,7 @@ struct Reader<F> {
 impl<F: Fn(&str) -> Option<String>> Reader<F> {
     fn config(&mut self) -> Config {
         let app_name = self.required("APP_NAME", "is required");
-        let (auth, smtp) = self.auth(&app_name);
+        let (auth, smtp, sender) = self.auth(&app_name);
         let redis = self.redis_connection();
         let host = IpAddr::V4(Ipv4Addr::LOCALHOST);
         let host = self.parse("HOST", host, "must be an IP address");
@@ -101,6 +110,7 @@ impl<F: Fn(&str) -> Option<String>> Reader<F> {
             redis,
             auth,
             smtp,
+            sender,
             product_cache_ttl: self.seconds("PRODUCT_CACHE_TTL_SECONDS", 60, 1),
             run_migration: self.parse("RUN_MIGRATION", true, "must be true or false"),
             http: HttpOptions {
@@ -167,7 +177,14 @@ impl<F: Fn(&str) -> Option<String>> Reader<F> {
         }
     }
 
-    fn auth(&mut self, app_name: &str) -> (AuthConfig, Option<SmtpOptions>) {
+    fn auth(
+        &mut self,
+        app_name: &str,
+    ) -> (
+        AuthConfig,
+        Option<SmtpOptions>,
+        Option<ServiceSenderOptions>,
+    ) {
         let jwt_secret = (self.lookup)("JWT_SECRET").unwrap_or_default();
         if jwt_secret.chars().count() < 32 {
             self.problem("JWT_SECRET", "must contain at least 32 characters");
@@ -176,42 +193,80 @@ impl<F: Fn(&str) -> Option<String>> Reader<F> {
             self.parse("REGISTRATION_ENABLED", true, "must be true or false");
         let register_otp_enabled =
             self.parse("REGISTER_OTP_ENABLED", true, "must be true or false");
-        let smtp_host = self.get("SMTP_HOST");
-        let smtp_port = self.port("SMTP_PORT", Some(587));
-        let smtp_tls = self.smtp_tls();
-        let reset_url = self.get("PASSWORD_RESET_URL");
-        let from = self.get("SMTP_FROM");
-        if smtp_host.is_some() {
-            if from.is_none() {
-                self.problem("SMTP_FROM", "is required when SMTP_HOST is set");
+        let (smtp, sender, reset_url) = if let Some(url) = self.get("SENDER_URL") {
+            if !valid_sender_url(&url) {
+                self.problem(
+                    "SENDER_URL",
+                    "must be an HTTP or HTTPS URL without user information, a query or a fragment",
+                );
             }
+            if app_name.chars().count() > 100 {
+                self.problem(
+                    "APP_NAME",
+                    "must be at most 100 characters when SENDER_URL is set",
+                );
+            }
+            let api_key = self.sender_api_key();
+            let sender_id = self.get("SENDER_ID");
+            if sender_id
+                .as_ref()
+                .is_some_and(|sender_id| sender_id.chars().count() > 100)
+            {
+                self.problem("SENDER_ID", "must be at most 100 characters");
+            }
+            let reset_url = self.get("PASSWORD_RESET_URL");
             if reset_url.is_none() {
-                self.problem("PASSWORD_RESET_URL", "is required when SMTP_HOST is set");
+                self.problem("PASSWORD_RESET_URL", "is required when SENDER_URL is set");
             }
-        } else if registration_enabled && register_otp_enabled {
-            self.problem(
-                "SMTP_HOST",
-                "is required when REGISTRATION_ENABLED and REGISTER_OTP_ENABLED are true",
-            );
-        }
-        let (username, password) = self.smtp_credentials();
-        if smtp_host.as_deref().is_some_and(|host| {
-            smtp_tls == SmtpTls::None && username.is_some() && !is_loopback(host)
-        }) {
-            self.problem(
-                "SMTP_HOST, SMTP_TLS and SMTP_USERNAME",
-                "require TLS when SMTP credentials use a non-loopback host",
-            );
-        }
-        let smtp = smtp_host.map(|host| SmtpOptions {
-            host,
-            port: smtp_port,
-            username,
-            password,
-            from: from.unwrap_or_default(),
-            tls: smtp_tls,
-            app_name: app_name.to_owned(),
-        });
+            (
+                None,
+                Some(ServiceSenderOptions {
+                    url,
+                    api_key,
+                    sender_id,
+                    app_name: app_name.to_owned(),
+                }),
+                reset_url,
+            )
+        } else {
+            let smtp_host = self.get("SMTP_HOST");
+            let smtp_port = self.port("SMTP_PORT", Some(587));
+            let smtp_tls = self.smtp_tls();
+            let reset_url = self.get("PASSWORD_RESET_URL");
+            let from = self.get("SMTP_FROM");
+            if smtp_host.is_some() {
+                if from.is_none() {
+                    self.problem("SMTP_FROM", "is required when SMTP_HOST is set");
+                }
+                if reset_url.is_none() {
+                    self.problem("PASSWORD_RESET_URL", "is required when SMTP_HOST is set");
+                }
+            } else if registration_enabled && register_otp_enabled {
+                self.problem(
+                    "SENDER_URL and SMTP_HOST",
+                    "must provide a mail sender when REGISTRATION_ENABLED and REGISTER_OTP_ENABLED are true",
+                );
+            }
+            let (username, password) = self.smtp_credentials();
+            if smtp_host.as_deref().is_some_and(|host| {
+                smtp_tls == SmtpTls::None && username.is_some() && !is_loopback(host)
+            }) {
+                self.problem(
+                    "SMTP_HOST, SMTP_TLS and SMTP_USERNAME",
+                    "require TLS when SMTP credentials use a non-loopback host",
+                );
+            }
+            let smtp = smtp_host.map(|host| SmtpOptions {
+                host,
+                port: smtp_port,
+                username,
+                password,
+                from: from.unwrap_or_default(),
+                tls: smtp_tls,
+                app_name: app_name.to_owned(),
+            });
+            (smtp, None, reset_url)
+        };
         let mut auth = AuthConfig::new(app_name, jwt_secret);
         auth.registration = if !registration_enabled {
             Registration::Closed
@@ -222,7 +277,22 @@ impl<F: Fn(&str) -> Option<String>> Reader<F> {
         };
         auth.password_reset_url = reset_url;
         auth.trusted_proxies = self.trusted_proxies();
-        (auth, smtp)
+        (auth, smtp, sender)
+    }
+
+    fn sender_api_key(&mut self) -> String {
+        match (self.lookup)("SENDER_API_KEY") {
+            Some(api_key) if !api_key.is_empty() => {
+                if reqwest::header::HeaderValue::from_bytes(api_key.as_bytes()).is_err() {
+                    self.problem("SENDER_API_KEY", "must be a valid HTTP header value");
+                }
+                api_key
+            }
+            _ => {
+                self.problem("SENDER_API_KEY", "is required when SENDER_URL is set");
+                String::new()
+            }
+        }
     }
 
     fn smtp_tls(&mut self) -> SmtpTls {
@@ -359,6 +429,23 @@ fn parse_origin(origin: &str) -> Option<HeaderValue> {
     origin.parse().ok()
 }
 
+fn valid_sender_url(value: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(value) else {
+        return false;
+    };
+    let authority = value
+        .split_once("://")
+        .map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or_default())
+        .unwrap_or_default();
+    matches!(url.scheme(), "http" | "https")
+        && url.host_str().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && !authority.contains('@')
+        && url.query().is_none()
+        && url.fragment().is_none()
+}
+
 fn parse_proxy(value: &str) -> Option<IpNet> {
     if value.contains('/') {
         return value.parse().ok();
@@ -464,6 +551,110 @@ mod tests {
         ]));
         assert!(problem.contains("SMTP_FROM"), "{problem}");
         assert!(problem.contains("PASSWORD_RESET_URL"), "{problem}");
+    }
+
+    #[test]
+    fn service_sender_reports_missing_key_and_reset_url_without_reading_smtp() {
+        let problem = problem(with_url(&[
+            ("SENDER_URL", "https://mail.example.test/prefix/"),
+            ("SENDER_API_KEY", ""),
+            ("PASSWORD_RESET_URL", ""),
+            ("SMTP_HOST", ""),
+            ("SMTP_TLS", "invalid"),
+            ("SMTP_PORT", "invalid"),
+            ("SMTP_USERNAME", "smtp-user"),
+        ]));
+
+        assert!(problem.contains("SENDER_API_KEY"), "{problem}");
+        assert!(problem.contains("PASSWORD_RESET_URL"), "{problem}");
+        assert!(!problem.contains("SMTP_"), "{problem}");
+        assert!(!problem.contains("smtp-user"), "{problem}");
+    }
+
+    #[test]
+    fn service_sender_url_rejects_unsupported_or_unsafe_urls_without_exposing_them() {
+        for url in [
+            "ftp://mail.example.test",
+            "https://user:pass@mail.example.test",
+            "https://@mail.example.test",
+            "https://mail.example.test?secret=hidden",
+            "https://mail.example.test#secret",
+        ] {
+            let problem = problem(with_url(&[("SENDER_URL", url)]));
+            assert!(problem.contains("SENDER_URL"), "{problem}");
+            assert!(!problem.contains(url), "{problem}");
+        }
+    }
+
+    #[test]
+    fn service_sender_preserves_the_api_key_and_checks_service_field_lengths() {
+        let api_key = "  api-key-secret  ";
+        let config = with_url(&[
+            ("SENDER_URL", "https://mail.example.test/prefix/"),
+            ("SENDER_API_KEY", api_key),
+            ("SENDER_ID", "sender-42"),
+        ])
+        .unwrap();
+        let sender = config.sender.as_ref().unwrap();
+        assert_eq!(sender.api_key, api_key);
+        assert_eq!(sender.sender_id.as_deref(), Some("sender-42"));
+        assert!(config.smtp.is_none());
+
+        let app_name = "a".repeat(100);
+        let sender_id = "b".repeat(100);
+        let config = with_url(&[
+            ("APP_NAME", &app_name),
+            ("SENDER_URL", "https://mail.example.test"),
+            ("SENDER_API_KEY", "api-key-secret"),
+            ("SENDER_ID", &sender_id),
+        ])
+        .unwrap();
+        assert_eq!(config.app_name.chars().count(), 100);
+        assert_eq!(
+            config
+                .sender
+                .as_ref()
+                .and_then(|sender| sender.sender_id.as_ref())
+                .map(|sender_id| sender_id.chars().count()),
+            Some(100)
+        );
+
+        let app_name = "a".repeat(101);
+        let sender_id = "b".repeat(101);
+        let problem = problem(with_url(&[
+            ("APP_NAME", &app_name),
+            ("SENDER_URL", "https://mail.example.test"),
+            ("SENDER_API_KEY", "api-key-secret"),
+            ("SENDER_ID", &sender_id),
+        ]));
+        assert!(problem.contains("APP_NAME"), "{problem}");
+        assert!(problem.contains("SENDER_ID"), "{problem}");
+        assert!(!problem.contains(&app_name), "{problem}");
+        assert!(!problem.contains(&sender_id), "{problem}");
+        assert!(!problem.contains("api-key-secret"), "{problem}");
+    }
+
+    #[test]
+    fn service_sender_rejects_api_keys_that_cannot_be_http_headers() {
+        let api_key = "api-key-secret\r\nInjected: value";
+        let problem = problem(with_url(&[
+            ("SENDER_URL", "https://mail.example.test"),
+            ("SENDER_API_KEY", api_key),
+        ]));
+        assert!(problem.contains("SENDER_API_KEY"), "{problem}");
+        assert!(!problem.contains(api_key), "{problem}");
+        assert!(!problem.contains("api-key-secret"), "{problem}");
+    }
+
+    #[test]
+    fn otp_registration_without_either_sender_names_both_options() {
+        let problem = problem(with_url(&[
+            ("SMTP_HOST", ""),
+            ("SENDER_URL", ""),
+            ("PASSWORD_RESET_URL", ""),
+        ]));
+        assert!(problem.contains("SENDER_URL"), "{problem}");
+        assert!(problem.contains("SMTP_HOST"), "{problem}");
     }
 
     #[test]
