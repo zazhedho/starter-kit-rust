@@ -202,10 +202,10 @@ impl<F: Fn(&str) -> Option<String>> Reader<F> {
                     "must be an HTTP or HTTPS URL without user information, a query or a fragment",
                 );
             }
-            if app_name.chars().count() > 100 {
+            if app_name.chars().count() > 100 || app_name.contains(['\r', '\n']) {
                 self.problem(
                     "APP_NAME",
-                    "must be at most 100 characters when SENDER_URL is set",
+                    "must be one line of at most 100 characters when SENDER_URL is set",
                 );
             }
             let api_key = self.sender_api_key();
@@ -617,6 +617,13 @@ mod tests {
         assert!(!problem.contains(&app_name), "{problem}");
         assert!(!problem.contains(&sender_id), "{problem}");
         assert!(!problem.contains("api-key-secret"), "{problem}");
+
+        let problem = self::problem(with_url(&[
+            ("APP_NAME", "Shop\nName"),
+            ("SENDER_URL", "https://mail.example.test"),
+            ("SENDER_API_KEY", "api-key-secret"),
+        ]));
+        assert!(problem.contains("APP_NAME"), "{problem}");
     }
 
     #[test]

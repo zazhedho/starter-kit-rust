@@ -86,9 +86,12 @@ are enabled by default, so configure a mail sender and `PASSWORD_RESET_URL`. SMT
 `SMTP_TLS` accepts `starttls`, `tls` or `none` and defaults to `starttls`, and `SMTP_PORT` defaults to 587. For local
 development, Compose starts Mailpit as the default SMTP server; its inbox is at `http://127.0.0.1:18025`.
 
-Use `service-sender` by setting `SENDER_URL` and `SENDER_API_KEY`; `SENDER_ID` is optional. When `SENDER_URL` is set, it
-takes precedence and `SMTP_*` settings are ignored. Use `http://` only for a service-sender reachable on an internal
-network. The host in `PASSWORD_RESET_URL` must be listed in service-sender's `EMAIL_RESET_URL_HOSTS`.
+Use `service-sender` by setting `SENDER_URL` and `SENDER_API_KEY`. When `SENDER_URL` is set, `SMTP_*` settings are
+ignored. Use `http://` only for a service-sender on an internal network. On the service-sender side:
+
+- `SENDER_ID` is optional, but a value must be a sender configured there.
+- The host in `PASSWORD_RESET_URL` must be listed in its `EMAIL_RESET_URL_HOSTS`, and the URL must use `https://` unless
+  it runs in development.
 
 Set `REGISTRATION_ENABLED=false` to close registration, or `REGISTER_OTP_ENABLED=false` to allow registration without
 email verification.
