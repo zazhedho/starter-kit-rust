@@ -302,9 +302,17 @@ mod tests {
         response
     }
 
+    /// Every second letter only, so a random password never breaks the rule against sequences.
+    fn random_password() -> String {
+        let letters = uuid::Uuid::new_v4()
+            .into_bytes()
+            .map(|byte| char::from(b'a' + byte % 13 * 2));
+        format!("T7!{}", String::from_iter(letters))
+    }
+
     async fn create_admin(running: &Running) -> (String, String) {
         let email = format!("admin-{}@example.test", uuid::Uuid::new_v4());
-        let password = "B3tter!Coffee-Long".to_owned();
+        let password = random_password();
         running
             .kit
             .create_superadmin("Test Admin", &email, &password)
@@ -587,7 +595,7 @@ mod tests {
         config.auth.registration = authkit::Registration::Open;
         let running = start(config).await;
         let email = format!("user-{}@example.test", uuid::Uuid::new_v4());
-        let password = "B3tter!Coffee-Long";
+        let password = random_password();
         let registration =
             format!(r#"{{"name":"Test User","email":"{email}","password":"{password}"}}"#);
         let registered = send(running.address, "POST", "/api/auth/register", &registration).await;
@@ -595,7 +603,7 @@ mod tests {
         let profile: Value =
             serde_json::from_str(registered.split_once("\r\n\r\n").unwrap().1).unwrap();
         let user_id = profile["data"]["id"].as_str().unwrap();
-        let user_token = login(running.address, &email, password).await;
+        let user_token = login(running.address, &email, &password).await;
         let denied = send_with_token(
             running.address,
             "POST",
@@ -657,12 +665,13 @@ mod tests {
             200
         );
         let otp = mailpit_otp(&test_url("TEST_MAILPIT_URL"), &email).await;
+        let password = random_password();
         let registration = format!(
-            r#"{{"name":"OTP User","email":"{email}","password":"B3tter!Coffee-Long","otp":"{otp}"}}"#
+            r#"{{"name":"OTP User","email":"{email}","password":"{password}","otp":"{otp}"}}"#
         );
         let registered = send(running.address, "POST", "/api/auth/register", &registration).await;
         assert_eq!(registered.split(' ').nth(1), Some("201"), "{registered}");
-        let token = login(running.address, &email, "B3tter!Coffee-Long").await;
+        let token = login(running.address, &email, &password).await;
         assert!(!token.is_empty());
         running.stop.send(()).unwrap();
         running.server.await.unwrap().unwrap();
