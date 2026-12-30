@@ -14,3 +14,9 @@ Get the timestamp with `date -u +%Y%m%d%H%M%S`. `crates/server/tests/architectur
 - Run `make sqlx-prepare` after adding one, and commit `.sqlx`.
 - The server only runs `up`. To revert the last one by hand:
   `DATABASE_URL=… cargo sqlx migrate revert`.
+
+Authkit migrations run before project migrations in the server and SQLx Make targets. Module migrations may then refer
+to authkit's `permissions` and `role_permissions` tables. Keep permission IDs fixed and outside authkit's `101`–`109`
+range; `resource` and `action` must be non-empty and contain no colon. Add a down migration that deletes only the
+permission rows introduced by its up migration. Deleting a permission also removes its grants from any role through
+the `role_permissions.permission_id` cascade.

@@ -15,9 +15,34 @@ openssl rand -base64 32 # paste the output into JWT_SECRET in .env
 make services-up        # PostgreSQL on 15432, Redis on 16379, Mailpit on 11025 and 18025
 make migrate
 make create-superadmin EMAIL=admin@example.test NAME='Starter Admin' # enter the password on stdin
-make run                # serves on 127.0.0.1:8080
-curl -s localhost:8080/healthcheck
+make run                # leave the server running; use a second terminal below
 ```
+
+In a second terminal, sign in as the first superadmin and create a product. The password prompt stays hidden:
+
+```bash
+curl -sS localhost:8080/healthcheck
+ADMIN_EMAIL=admin@example.test
+printf 'Admin password: '
+IFS= read -r -s ADMIN_PASSWORD
+printf '\n'
+ACCESS_TOKEN=$(jq -n --arg email "$ADMIN_EMAIL" --arg password "$ADMIN_PASSWORD" \
+  '{email: $email, password: $password}' |
+  curl -sS localhost:8080/api/auth/login -H 'content-type: application/json' --data-binary @- |
+  jq -r '.data.access_token')
+unset ADMIN_PASSWORD
+curl -sS localhost:8080/api/products -H 'content-type: application/json' \
+  -H "authorization: Bearer $ACCESS_TOKEN" \
+  -d '{"sku":"kp-01","name":"Kopi Arabika","price":15000}'
+```
+
+`make create-superadmin` creates the first superadmin account; the superadmin role bypasses permission checks. The
+`admin` role starts with the service's product, user, and role permissions. Create additional roles through the API.
+Permission definitions come only from project migrations; there is no permission-creation API. See
+[authentication and access](docs/modules/auth.md) and the [product module](docs/modules/product.md).
+
+`make test` starts PostgreSQL, Redis and Mailpit. It sets `TEST_REDIS_URL` and `TEST_MAILPIT_URL` to the local Compose
+services; the OTP integration test reads only its unique message from Mailpit.
 
 | Command | What it does |
 |---|---|
@@ -34,8 +59,11 @@ curl -s localhost:8080/healthcheck
 | `make hook-install` | lint on commit, lint and test on push |
 
 ```bash
-cargo install sqlx-cli --version 0.9.1 --locked --no-default-features --features rustls,postgres
+cargo install sqlx-cli --version 0.9.1 --locked --no-default-features --features rustls,postgres,sqlx-toml
 ```
+
+`jq` is also required by the SQLx Make targets to find authkit's migration directory from `cargo metadata`; it is
+available on the Ubuntu CI runner.
 
 ## Structure
 
@@ -62,8 +90,9 @@ server ──> api ────> domain
 
 - `domain` depends only on `async-trait`, `thiserror`, `time` and `uuid`.
 - `api` and `infra` do not know each other. `server` joins them.
+- `api` may use `authkit` for `can`, `signed_in` and `Scope`; `infra` uses it only in tests, and `domain` never uses it.
 - Only `server` reads the environment. Other crates receive plain values.
-- Modules do not import each other. `shared` folders are open to every module.
+- Modules do not import each other. Every module may use `shared` folders.
 
 Cargo rejects an import that breaks the first two rules as long as each `Cargo.toml` is right.
 `crates/server/tests/architecture.rs` checks those files, the last two rules and the migration names.
@@ -77,9 +106,10 @@ At startup every problem is reported at once, by variable name and without its v
 When `DATABASE_URL` is set, the others are not read at all. The pool settings `DB_MAX_CONNECTIONS` and
 `DB_ACQUIRE_TIMEOUT_SECONDS` apply in both cases.
 
-**Redis.** Required for sessions, rate limits and the [product cache](docs/modules/product.md#cache). Set either
+**Redis.** Required for sessions, rate limits, permission checks and the [product cache](docs/modules/product.md#cache). Set either
 `REDIS_URL` or `REDIS_HOST`; when `REDIS_URL` is set, the other `REDIS_*` values are not read. Redis must be reachable at
-startup, and `/readyz` reports 503 if it later becomes unavailable.
+startup. If it later becomes unavailable, `/readyz` and protected routes return 503; authentication cannot proceed until
+Redis is back.
 
 **Authentication and email.** `JWT_SECRET` is required and must contain at least 32 characters. Registration and email OTP
 are enabled by default, so configure a mail sender and `PASSWORD_RESET_URL`. SMTP uses `SMTP_HOST` and `SMTP_FROM`;
@@ -89,7 +119,7 @@ development, Compose starts Mailpit as the default SMTP server; its inbox is at 
 Use `service-sender` by setting `SENDER_URL` and `SENDER_API_KEY`. When `SENDER_URL` is set, `SMTP_*` settings are
 ignored. Use `http://` only for a service-sender on an internal network. On the service-sender side:
 
-- `SENDER_ID` is optional, but a value must be a sender configured there.
+- If `SENDER_ID` is set, it must name a sender configured there.
 - The host in `PASSWORD_RESET_URL` must be listed in its `EMAIL_RESET_URL_HOSTS`, and the URL must use `https://` unless
   it runs in development.
 
@@ -121,6 +151,9 @@ Lists add `total_data`, `total_pages`, `current_page`, `next_page`, `prev_page` 
 `RUN_MIGRATION=false`), then listens. `server migrate` runs both migrations and does not connect to Redis, but the
 current configuration still requires `REDIS_URL` or `REDIS_HOST` and `JWT_SECRET` to be set.
 
+The SQLx Make targets apply authkit migrations before project migrations. If `DEV_DATABASE_URL` points to a database
+that does not exist, they create it; the default database is `starter_kit`.
+
 On SIGINT or SIGTERM, `/readyz` answers 503 for `HTTP_SHUTDOWN_DELAY_SECONDS` while requests are still served. Then the
 listener closes, running requests finish and the connections close. All of it must fit in
 `HTTP_SHUTDOWN_TIMEOUT_SECONDS`; a request that needs longer is cut off.
@@ -135,7 +168,7 @@ listener closes, running requests finish and the connections close. All of it mu
 ## Production
 
 - **Put a reverse proxy in front.** `axum::serve` has no timeout for reading request headers, so slow clients could hold
-  connections open.
+  connections for a long time.
 - The image runs as a non-root user and listens on `0.0.0.0`:
 
 ```bash
@@ -158,5 +191,4 @@ docker run --env-file .env my-service migrate
 3. Add your first module with [the guide](docs/adding-a-module.md), using `product` as the reference.
 4. Remove `product` once your own module works: its folders, its lines in the shared files, its migration, its docs
    and Postman requests, and `PRODUCT_CACHE_TTL_SECONDS`. Point the tests in `crates/server/src/app.rs` at your module,
-   then run `make services-down`, which drops the local data and its record of the old migration, and
-   `make sqlx-prepare`.
+   then run `make sqlx-prepare` against a fresh local database.

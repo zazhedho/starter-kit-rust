@@ -179,6 +179,7 @@ mod tests {
     use api::HttpOptions;
     use infra::database::{DatabaseConnection, DatabaseOptions};
     use infra::redis::RedisConnection;
+    use serde_json::Value;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpStream;
     use tokio::sync::oneshot;
@@ -324,6 +325,60 @@ mod tests {
     async fn status(address: SocketAddr, method: &str, path: &str, body: &str) -> u16 {
         let response = send(address, method, path, body).await;
         response.split(' ').nth(1).unwrap().parse().unwrap()
+    }
+
+    async fn mailpit_otp(base_url: &str, email: &str) -> String {
+        let client = reqwest::Client::new();
+        let mut message_id = None;
+        for _ in 0..100 {
+            let summary = client
+                .get(format!("{}/api/v1/search", base_url.trim_end_matches('/')))
+                .query(&[("query", format!("to:{email}"))])
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap();
+            message_id = summary["messages"].as_array().and_then(|messages| {
+                messages
+                    .iter()
+                    .find(|message| {
+                        message["To"].as_array().is_some_and(|recipients| {
+                            recipients
+                                .iter()
+                                .any(|recipient| recipient["Address"].as_str() == Some(email))
+                        })
+                    })
+                    .and_then(|message| message["ID"].as_str())
+                    .map(str::to_owned)
+            });
+            if message_id.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        let message_id = message_id.expect("Mailpit did not receive the registration message");
+        let text = client
+            .get(format!(
+                "{}/view/{message_id}.txt",
+                base_url.trim_end_matches('/')
+            ))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        text.split_once("Your verification code is ")
+            .and_then(|(_, message)| message.get(..6))
+            .filter(|code| code.bytes().all(|byte| byte.is_ascii_digit()))
+            .expect("Mailpit message did not contain the six-digit OTP")
+            .to_owned()
     }
 
     #[sqlx::test(migrations = false)]
@@ -522,5 +577,94 @@ mod tests {
                 .nth(1),
             Some("200")
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_registered_user_gets_product_access_after_promotion_without_logging_in_again(
+        pool: PgPool,
+    ) {
+        let mut config = config(&pool);
+        config.auth.registration = authkit::Registration::Open;
+        let running = start(config).await;
+        let email = format!("user-{}@example.test", uuid::Uuid::new_v4());
+        let password = "B3tter!Coffee-Long";
+        let registration =
+            format!(r#"{{"name":"Test User","email":"{email}","password":"{password}"}}"#);
+        let registered = send(running.address, "POST", "/api/auth/register", &registration).await;
+        assert_eq!(registered.split(' ').nth(1), Some("201"), "{registered}");
+        let profile: Value =
+            serde_json::from_str(registered.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let user_id = profile["data"]["id"].as_str().unwrap();
+        let user_token = login(running.address, &email, password).await;
+        let denied = send_with_token(
+            running.address,
+            "POST",
+            "/api/products",
+            PRODUCT,
+            Some(&user_token),
+        )
+        .await;
+        assert_eq!(denied.split(' ').nth(1), Some("403"), "{denied}");
+
+        let (admin_email, admin_password) = create_admin(&running).await;
+        let admin_token = login(running.address, &admin_email, &admin_password).await;
+        let update = format!(
+            r#"{{"name":"Test User","role_id":"{}"}}"#,
+            authkit::role::ADMIN
+        );
+        let promoted = send_with_token(
+            running.address,
+            "PUT",
+            &format!("/api/users/{user_id}"),
+            &update,
+            Some(&admin_token),
+        )
+        .await;
+        assert_eq!(promoted.split(' ').nth(1), Some("200"), "{promoted}");
+
+        let allowed = send_with_token(
+            running.address,
+            "POST",
+            "/api/products",
+            PRODUCT,
+            Some(&user_token),
+        )
+        .await;
+        assert_eq!(allowed.split(' ').nth(1), Some("201"), "{allowed}");
+        running.stop.send(()).unwrap();
+        running.server.await.unwrap().unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn registration_otp_is_received_through_mailpit(pool: PgPool) {
+        let mut config = config(&pool);
+        config.auth.registration = authkit::Registration::OpenWithOtp;
+        config.auth.password_reset_url = Some("http://localhost:3000/reset-password".to_owned());
+        config.smtp = Some(SmtpOptions {
+            host: "127.0.0.1".to_owned(),
+            port: 11025,
+            username: None,
+            password: None,
+            from: "Starter Kit <no-reply@example.test>".to_owned(),
+            tls: authkit::SmtpTls::None,
+            app_name: config.app_name.clone(),
+        });
+        let running = start(config).await;
+        let email = format!("otp-{}@example.test", uuid::Uuid::new_v4());
+        let request = format!(r#"{{"email":"{email}"}}"#);
+        assert_eq!(
+            status(running.address, "POST", "/api/auth/register/otp", &request).await,
+            200
+        );
+        let otp = mailpit_otp(&test_url("TEST_MAILPIT_URL"), &email).await;
+        let registration = format!(
+            r#"{{"name":"OTP User","email":"{email}","password":"B3tter!Coffee-Long","otp":"{otp}"}}"#
+        );
+        let registered = send(running.address, "POST", "/api/auth/register", &registration).await;
+        assert_eq!(registered.split(' ').nth(1), Some("201"), "{registered}");
+        let token = login(running.address, &email, "B3tter!Coffee-Long").await;
+        assert!(!token.is_empty());
+        running.stop.send(()).unwrap();
+        running.server.await.unwrap().unwrap();
     }
 }
