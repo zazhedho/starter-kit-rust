@@ -26,8 +26,8 @@ ADMIN_EMAIL=admin@example.test
 printf 'Admin password: '
 IFS= read -r -s ADMIN_PASSWORD
 printf '\n'
-ACCESS_TOKEN=$(jq -n --arg email "$ADMIN_EMAIL" --arg password "$ADMIN_PASSWORD" \
-  '{email: $email, password: $password}' |
+ACCESS_TOKEN=$(printf '%s' "$ADMIN_PASSWORD" |
+  jq -Rs --arg email "$ADMIN_EMAIL" '{email: $email, password: .}' |
   curl -sS localhost:8080/api/auth/login -H 'content-type: application/json' --data-binary @- |
   jq -r '.data.access_token')
 unset ADMIN_PASSWORD

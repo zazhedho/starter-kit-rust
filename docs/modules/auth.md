@@ -9,6 +9,7 @@ README for token rules, payloads, error envelopes and guard behavior.
 
 | Variables | Purpose |
 |---|---|
+| `APP_NAME` | Required. Names the service in emails and separates its tokens and Redis keys from other services. |
 | `JWT_SECRET` | Required signing secret; at least 32 characters. |
 | `REGISTRATION_ENABLED`, `REGISTER_OTP_ENABLED` | Enable or disable registration and require email OTP. Both default to `true`. |
 | `PASSWORD_RESET_URL` | Frontend URL used in reset messages; required when a mailer is configured. |
