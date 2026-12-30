@@ -328,7 +328,7 @@ mod tests {
     }
 
     async fn mailpit_otp(base_url: &str, email: &str) -> String {
-        let client = reqwest::Client::new();
+        let client = crate::sender::client_builder().unwrap().build().unwrap();
         let mut message_id = None;
         for _ in 0..100 {
             let summary = client

@@ -18,6 +18,8 @@ allow = [
 ignore = true
 
 [bans]
+# rustls allows one crypto provider per program; aws-lc-rs is the one, and a second makes Redis over TLS panic.
+deny = [{ name = "ring" }]
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true

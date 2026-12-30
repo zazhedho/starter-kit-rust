@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use authkit::{MailError, Mailer};
@@ -33,8 +34,7 @@ impl SenderMailer {
     ) -> Result<Self, MailError> {
         let base_url = sender_base_url(&url)?;
         let api_key = api_key_header(&api_key)?;
-        let client = reqwest::Client::builder()
-            .no_proxy()
+        let client = client_builder()?
             .redirect(reqwest::redirect::Policy::none())
             .timeout(timeout)
             .build()
@@ -133,6 +133,22 @@ impl Mailer for SenderMailer {
         )
         .await
     }
+}
+
+/// HTTPS with the bundled Mozilla roots: the runtime image has no certificate store.
+pub(crate) fn client_builder() -> Result<reqwest::ClientBuilder, MailError> {
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let roots = rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    let tls = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|_| MailError::new("invalid TLS configuration"))?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Ok(reqwest::Client::builder()
+        .no_proxy()
+        .tls_backend_preconfigured(tls))
 }
 
 pub fn sender_base_url(value: &str) -> Result<String, MailError> {
